@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const requireUser = vi.hoisted(() => vi.fn(async () => ({ id: "user-1", email: "", name: "" })));
+
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/session", () => ({ requireUser }));
 
 import { getWeather } from "./weather";
 
@@ -170,6 +173,31 @@ describe("getWeather response mapping", () => {
     const result = await getWeather({ lat: 120, lon: 0 });
     expect(result.ok).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("tells the upstreams no more than a rounded position", async () => {
+    const { calls } = stubFetch();
+    await getWeather({ lat: 51.339695, lon: 12.373075 });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toContain("latitude=51.34&longitude=12.37");
+    expect(calls[1]).toContain("lat=51.34&lon=12.37");
+  });
+
+  it("needs a session", async () => {
+    const { fetchMock } = stubFetch();
+    requireUser.mockRejectedValueOnce(new Error("redirect"));
+    await expect(getWeather(nextCoords())).rejects.toThrow("redirect");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("forgets the oldest place once the cache is full", async () => {
+    const { fetchMock } = stubFetch();
+    const first = { lat: -10, lon: -10 };
+    await getWeather(first);
+    for (let i = 0; i < 500; i++) await getWeather({ lat: -20 - i / 100, lon: 0 });
+    fetchMock.mockClear();
+    await getWeather(first);
+    expect(fetchMock).toHaveBeenCalled();
   });
 
   it("serves the same coordinates from cache", async () => {

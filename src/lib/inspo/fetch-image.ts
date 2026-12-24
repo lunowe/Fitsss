@@ -1,4 +1,9 @@
-import { lookup } from "node:dns/promises";
+import { lookup, type LookupAddress } from "node:dns";
+import { request as httpRequest, type IncomingMessage } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { isIP, isIPv4, isIPv6, type LookupFunction } from "node:net";
+import { pipeline, type Readable } from "node:stream";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 import { readImageInfo, type ImageMime } from "./image-size";
 
@@ -24,7 +29,11 @@ export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 /** URL imports we accept without a client-side resize step. */
 export const MAX_URL_IMAGE_BYTES = Math.round(2.5 * 1024 * 1024);
 /** We only ever read the head of a page looking for a meta tag. */
-export const MAX_HTML_BYTES = 2 * 1024 * 1024;
+export const MAX_HTML_BYTES = 256 * 1024;
+/** A tag longer than this is not one we want to read. */
+const MAX_TAG_LENGTH = 8 * 1024;
+/** Meta and img tags looked at per page. */
+const MAX_TAGS = 1_000;
 
 export type FetchImageCode = "invalid" | "fetch" | "too-large";
 
@@ -45,18 +54,32 @@ export type ResolveImageResult =
 /* SSRF guards                                                         */
 /* ------------------------------------------------------------------ */
 
-const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
-
-function ipv4Octets(value: string): number[] | null {
-  const m = IPV4_RE.exec(value);
-  if (!m) return null;
-  const octets = m.slice(1, 5).map((part) => Number(part));
-  if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
-  return octets;
+function ipv4Bytes(value: string): number[] {
+  return value.split(".").map(Number);
 }
 
-function isPrivateIpv4(octets: number[]): boolean {
-  const [a, b] = octets;
+/** The 16 bytes of an address `isIPv6` has already accepted (zone removed). */
+function ipv6Bytes(value: string): number[] {
+  let text = value;
+  // A dotted tail ("::ffff:127.0.0.1") is the last two groups in disguise.
+  const lastColon = text.lastIndexOf(":");
+  if (text.includes(".")) {
+    const [a, b, c, d] = ipv4Bytes(text.slice(lastColon + 1));
+    text = `${text.slice(0, lastColon + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [head, tail] = text.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const zeros = tail === undefined ? 0 : 8 - left.length - right.length;
+  const groups = [...left, ...Array<string>(zeros).fill("0"), ...right];
+  return groups.flatMap((group) => {
+    const n = parseInt(group, 16);
+    return [n >> 8, n & 0xff];
+  });
+}
+
+function isBlockedIpv4(bytes: number[]): boolean {
+  const [a, b, c] = bytes;
   if (a === 0) return true; // 0.0.0.0/8 "this network"
   if (a === 10) return true; // private
   if (a === 127) return true; // loopback
@@ -64,44 +87,51 @@ function isPrivateIpv4(octets: number[]): boolean {
   if (a === 169 && b === 254) return true; // link-local, incl. cloud metadata
   if (a === 172 && b >= 16 && b <= 31) return true; // private
   if (a === 192 && b === 168) return true; // private
-  if (a === 192 && b === 0) return true; // 192.0.0/24 IETF protocol assignments
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // IETF assignments, documentation
+  if (a === 192 && b === 88 && c === 99) return true; // 6to4 relay anycast
   if (a === 198 && (b === 18 || b === 19)) return true; // benchmarking
+  if (a === 198 && b === 51 && c === 100) return true; // documentation
+  if (a === 203 && b === 0 && c === 113) return true; // documentation
   if (a >= 224) return true; // multicast, reserved, broadcast
+  return false;
+}
+
+function isBlockedIpv6(bytes: number[]): boolean {
+  const zero = (from: number, to: number) => bytes.slice(from, to).every((byte) => byte === 0);
+  const group = (index: number) => (bytes[index * 2] << 8) | bytes[index * 2 + 1];
+
+  // Forms that carry an IPv4 address are judged by that address.
+  const mapped = zero(0, 10) && (group(5) === 0xffff || group(5) === 0); // ::ffff:a.b.c.d, ::a.b.c.d
+  const translated = zero(0, 8) && group(4) === 0xffff && group(5) === 0; // ::ffff:0:a.b.c.d
+  const nat64 = group(0) === 0x64 && group(1) === 0xff9b && zero(4, 12); // 64:ff9b::/96
+  if (mapped || translated || nat64) return isBlockedIpv4(bytes.slice(12));
+  if (group(0) === 0x2002) return isBlockedIpv4(bytes.slice(2, 6)); // 6to4
+
+  // Only 2000::/3 is global unicast. This drops ::1, fc00::/7, fe80::/10,
+  // fec0::/10, ff00::/8, 100::/64 and 64:ff9b:1::/48 without naming them.
+  if (bytes[0] >> 5 !== 1) return true;
+  if (group(0) === 0x2001 && group(1) < 0x200) return true; // 2001::/23, incl. Teredo
+  if (group(0) === 0x2001 && group(1) === 0xdb8) return true; // documentation
+  if (group(0) === 0x3fff && group(1) < 0x1000) return true; // documentation
   return false;
 }
 
 /**
  * True for any address we refuse to talk to: loopback, private, link-local,
- * carrier-grade NAT, multicast and reserved space, in both IP families.
+ * carrier-grade NAT, multicast and reserved space, in both IP families and in
+ * every notation that smuggles one family inside the other.
  */
 export function isBlockedAddress(address: string): boolean {
-  const raw = address.trim().toLowerCase();
-  if (!raw) return true;
-
-  const v4 = ipv4Octets(raw);
-  if (v4) return isPrivateIpv4(v4);
-
-  // Strip a zone index ("fe80::1%en0") before looking at the prefix.
-  const v6 = raw.split("%")[0];
-  if (!v6.includes(":")) return true; // not an address we understand
-
-  // IPv4-mapped and IPv4-compatible forms carry the v4 address in the tail.
-  const tail = v6.slice(v6.lastIndexOf(":") + 1);
-  const mapped = ipv4Octets(tail);
-  if (mapped) return isPrivateIpv4(mapped);
-
-  if (v6 === "::" || v6 === "::1") return true;
-  if (v6.startsWith("fe8") || v6.startsWith("fe9") || v6.startsWith("fea") || v6.startsWith("feb")) {
-    return true; // fe80::/10 link-local
-  }
-  if (v6.startsWith("fc") || v6.startsWith("fd")) return true; // fc00::/7 unique local
-  if (v6.startsWith("ff")) return true; // ff00::/8 multicast
-  return false;
+  // Strip a zone index ("fe80::1%en0"); it is not part of the address.
+  const raw = address.trim().toLowerCase().split("%")[0];
+  if (isIPv4(raw)) return isBlockedIpv4(ipv4Bytes(raw));
+  if (isIPv6(raw)) return isBlockedIpv6(ipv6Bytes(raw));
+  return true; // not an address we understand
 }
 
 export type UrlCheck = { ok: true; url: URL } | { ok: false; error: string };
 
-/** Syntactic checks only: scheme, credentials, shape. No DNS. */
+/** Syntactic checks only: scheme, credentials, port, shape. No DNS. */
 export function checkUrl(raw: string): UrlCheck {
   const trimmed = typeof raw === "string" ? raw.trim() : "";
   if (!trimmed) return { ok: false, error: "That link is empty." };
@@ -120,36 +150,39 @@ export function checkUrl(raw: string): UrlCheck {
     return { ok: false, error: "Links with a username or password in them are not allowed." };
   }
   if (!url.hostname) return { ok: false, error: "That link has no host." };
+  // `port` is empty for the scheme's own default.
+  if (url.port && url.port !== "80" && url.port !== "443") {
+    return { ok: false, error: "Links with an unusual port do not work here." };
+  }
   return { ok: true, url };
 }
 
-/** Resolves the host and refuses anything that lands inside the network. */
-async function checkHostIsPublic(hostname: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  const bare = hostname.replace(/^\[|\]$/g, "");
+const PRIVATE_ERROR = "That link points inside a private network.";
 
-  // A literal IP never reaches the resolver, so check it directly.
-  if (ipv4Octets(bare) || bare.includes(":")) {
-    return isBlockedAddress(bare)
-      ? { ok: false, error: "That link points inside a private network." }
-      : { ok: true };
-  }
-  if (bare === "localhost" || bare.endsWith(".localhost") || bare.endsWith(".local")) {
-    return { ok: false, error: "That link points inside a private network." };
-  }
+class BlockedHostError extends Error {}
 
-  let addresses: { address: string }[];
-  try {
-    addresses = await lookup(bare, { all: true });
-  } catch {
-    return { ok: false, error: "That host could not be found." };
-  }
-  if (addresses.length === 0) return { ok: false, error: "That host could not be found." };
-  for (const { address } of addresses) {
-    if (isBlockedAddress(address)) {
-      return { ok: false, error: "That link points inside a private network." };
+/**
+ * The resolver the socket itself uses. Checking here, rather than in a lookup
+ * of our own beforehand, means the address that was vetted is the address that
+ * gets connected to: a name that answers differently the second time (DNS
+ * rebinding) has no second time.
+ */
+export const guardedLookup: LookupFunction = (hostname, options, callback) => {
+  lookup(hostname, { ...options, all: true }, (error, addresses: LookupAddress[]) => {
+    if (error) return callback(error, "", 0);
+    if (addresses.length === 0 || addresses.some(({ address }) => isBlockedAddress(address))) {
+      return callback(new BlockedHostError(PRIVATE_ERROR), "", 0);
     }
-  }
-  return { ok: true };
+    if (options.all) return callback(null, addresses);
+    callback(null, addresses[0].address, addresses[0].family);
+  });
+};
+
+/** Hosts that can be refused by name alone. A literal IP never reaches the resolver. */
+function isBlockedHost(hostname: string): boolean {
+  const bare = hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (isIP(bare)) return isBlockedAddress(bare);
+  return bare === "localhost" || bare.endsWith(".localhost") || bare.endsWith(".local");
 }
 
 /* ------------------------------------------------------------------ */
@@ -160,11 +193,46 @@ export interface GuardedResponse {
   url: string;
   status: number;
   contentType: string;
-  body: ReadableStream<Uint8Array> | null;
+  body: Readable;
+}
+
+/** One GET, no redirects, connected to a vetted address on a socket of its own. */
+function get(url: URL, accept: string): Promise<IncomingMessage> {
+  return new Promise((resolve, reject) => {
+    const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+    const request = send(
+      url,
+      {
+        agent: false,
+        lookup: guardedLookup,
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        headers: { "user-agent": USER_AGENT, accept, "accept-encoding": "gzip, br" },
+      },
+      resolve,
+    );
+    // Stays attached after the response: a late abort must not go unhandled.
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+/** Undoes the transfer encoding. The size cap applies to what comes out. */
+function decoded(response: IncomingMessage): Readable {
+  const encoding = response.headers["content-encoding"]?.trim().toLowerCase();
+  const decoder =
+    encoding === "gzip" || encoding === "x-gzip"
+      ? createGunzip()
+      : encoding === "br"
+        ? createBrotliDecompress()
+        : encoding === "deflate"
+          ? createInflate()
+          : null;
+  // `readCapped` sees the failure as a stream error; nothing to do here.
+  return decoder ? pipeline(response, decoder, () => {}) : response;
 }
 
 /**
- * `fetch` with redirects followed by hand so every hop is re-checked. Returns
+ * A GET with redirects followed by hand so every hop is re-checked. Returns
  * the response without reading the body, so the caller can cap the size.
  */
 export async function guardedFetch(
@@ -176,44 +244,45 @@ export async function guardedFetch(
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const checked = checkUrl(current);
     if (!checked.ok) return { ok: false, code: "invalid", error: checked.error };
+    if (isBlockedHost(checked.url.hostname)) return { ok: false, code: "invalid", error: PRIVATE_ERROR };
 
-    const host = await checkHostIsPublic(checked.url.hostname);
-    if (!host.ok) return { ok: false, code: "invalid", error: host.error };
-
-    let response: Response;
+    let response: IncomingMessage;
     try {
-      response = await fetch(checked.url, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        headers: { "user-agent": USER_AGENT, accept },
-      });
-    } catch {
+      response = await get(checked.url, accept);
+    } catch (error) {
+      if (error instanceof BlockedHostError) return { ok: false, code: "invalid", error: PRIVATE_ERROR };
+      if ((error as NodeJS.ErrnoException)?.code === "ENOTFOUND") {
+        return { ok: false, code: "invalid", error: "That host could not be found." };
+      }
       return { ok: false, code: "fetch", error: "That link could not be loaded." };
     }
 
-    if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get("location");
-      await response.body?.cancel();
+    const status = response.statusCode ?? 0;
+    if (status >= 300 && status < 400) {
+      const location = response.headers.location;
+      response.destroy();
       if (!location) return { ok: false, code: "fetch", error: "That link redirects nowhere." };
-      if (hop === MAX_REDIRECTS) {
-        return { ok: false, code: "fetch", error: "That link redirects too many times." };
+      if (hop === MAX_REDIRECTS) break;
+      try {
+        current = new URL(location, checked.url).toString();
+      } catch {
+        return { ok: false, code: "fetch", error: "That link redirects nowhere." };
       }
-      current = new URL(location, checked.url).toString();
       continue;
     }
 
-    if (!response.ok) {
-      await response.body?.cancel();
-      return { ok: false, code: "fetch", error: `That link returned ${response.status}.` };
+    if (status < 200 || status >= 300) {
+      response.destroy();
+      return { ok: false, code: "fetch", error: `That link returned ${status}.` };
     }
 
     return {
       ok: true,
       response: {
         url: checked.url.toString(),
-        status: response.status,
-        contentType: (response.headers.get("content-type") ?? "").toLowerCase(),
-        body: response.body,
+        status,
+        contentType: (response.headers["content-type"] ?? "").toLowerCase(),
+        body: decoded(response),
       },
     };
   }
@@ -221,26 +290,26 @@ export async function guardedFetch(
   return { ok: false, code: "fetch", error: "That link redirects too many times." };
 }
 
-/** Reads at most `limit` bytes; anything longer is an error, not a truncation. */
+/**
+ * Reads at most `limit` bytes. Anything longer is an error, unless the caller
+ * only wants the start of it.
+ */
 async function readCapped(
-  body: ReadableStream<Uint8Array> | null,
+  body: Readable,
   limit: number,
+  { truncate = false }: { truncate?: boolean } = {},
 ): Promise<{ ok: true; bytes: Buffer } | { ok: false; overflow: boolean }> {
-  if (!body) return { ok: false, overflow: false };
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
+  const chunks: Buffer[] = [];
   let total = 0;
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
+    // Leaving the loop early destroys the stream, and with it the socket.
+    for await (const chunk of body as AsyncIterable<Buffer>) {
+      total += chunk.byteLength;
+      chunks.push(chunk);
       if (total > limit) {
-        await reader.cancel();
-        return { ok: false, overflow: true };
+        if (!truncate) return { ok: false, overflow: true };
+        return { ok: true, bytes: Buffer.concat(chunks).subarray(0, limit) };
       }
-      chunks.push(value);
     }
   } catch {
     return { ok: false, overflow: false };
@@ -252,9 +321,34 @@ async function readCapped(
 /* og:image extraction                                                 */
 /* ------------------------------------------------------------------ */
 
-const META_RE = /<meta\b[^>]*>/gi;
-const ATTR_RE = /([a-z0-9:_-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
-const IMG_RE = /<img\b[^>]*>/gi;
+/**
+ * Every quantifier in front of the `=` is bounded and a match may only start at
+ * the start of a name, so a long run of name characters is walked once.
+ */
+const ATTR_RE = /(?<![a-z0-9:_-])([a-z0-9:_-]{1,64})\s{0,8}=\s{0,8}("([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+
+/**
+ * The `<meta …>` and `<img …>` tags of a page, in order. A plain scan rather
+ * than `/<meta[^>]*>/g`, which re-reads the rest of the page for every tag that
+ * is opened and never closed.
+ */
+function* contentTags(html: string): Generator<{ name: "meta" | "img"; tag: string }> {
+  let found = 0;
+  let at = html.indexOf("<");
+  while (at >= 0 && found < MAX_TAGS) {
+    const opener = /^<(meta|img)(?![a-z0-9_])/i.exec(html.slice(at, at + 6));
+    let next = at + 1;
+    if (opener) {
+      found++;
+      const end = html.slice(at, at + MAX_TAG_LENGTH).indexOf(">");
+      if (end >= 0) {
+        yield { name: opener[1].toLowerCase() as "meta" | "img", tag: html.slice(at, at + end + 1) };
+        next = at + end + 1;
+      }
+    }
+    at = html.indexOf("<", next);
+  }
+}
 
 function attributes(tag: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -282,17 +376,20 @@ const META_KEYS = ["og:image:secure_url", "og:image", "twitter:image", "twitter:
 /**
  * Finds the picture a page is about: the Open Graph image if it declares one,
  * otherwise the first `<img>` big enough to be content rather than chrome.
- * Deliberately regex-based — we do not want an HTML parser in the bundle for
- * four meta tags, and a malformed page should return null, not throw.
+ * Deliberately not an HTML parser — we do not want one in the bundle for four
+ * meta tags, and a malformed page should return null, not throw.
  */
 export function extractImageUrl(html: string, baseUrl: string): string | null {
   const head = html.slice(0, MAX_HTML_BYTES);
 
   const metas: Record<string, string> = {};
-  META_RE.lastIndex = 0;
-  let tag: RegExpExecArray | null;
-  while ((tag = META_RE.exec(head)) !== null) {
-    const attrs = attributes(tag[0]);
+  const images: string[] = [];
+  for (const { name, tag } of contentTags(head)) {
+    if (name === "img") {
+      images.push(tag);
+      continue;
+    }
+    const attrs = attributes(tag);
     const key = (attrs.property ?? attrs.name ?? attrs.itemprop ?? "").toLowerCase();
     const value = attrs.content ?? attrs.value ?? "";
     if (key && value && !metas[key]) metas[key] = value;
@@ -303,10 +400,9 @@ export function extractImageUrl(html: string, baseUrl: string): string | null {
     if (found) return found;
   }
 
-  IMG_RE.lastIndex = 0;
   let best: { url: string; area: number } | null = null;
-  while ((tag = IMG_RE.exec(head)) !== null) {
-    const attrs = attributes(tag[0]);
+  for (const tag of images) {
+    const attrs = attributes(tag);
     const src = attrs.src || attrs["data-src"] || firstFromSrcset(attrs.srcset);
     const url = absolute(src, baseUrl);
     if (!url) continue;
@@ -360,7 +456,7 @@ async function downloadImage(url: string, limit: number): Promise<ResolveImageRe
 
   const type = fetched.response.contentType.split(";")[0].trim();
   if (type && !type.startsWith("image/")) {
-    await fetched.response.body?.cancel();
+    fetched.response.body.destroy();
     return { ok: false, code: "invalid", error: "That link is not a picture." };
   }
 
@@ -400,7 +496,7 @@ export async function resolveImageUrl(pageUrl: string): Promise<ResolveImageResu
     return toImage(read.bytes, fetched.response.url);
   }
 
-  const html = await readCapped(fetched.response.body, MAX_HTML_BYTES);
+  const html = await readCapped(fetched.response.body, MAX_HTML_BYTES, { truncate: true });
   if (!html.ok) {
     return { ok: false, code: "fetch", error: "That page could not be read." };
   }

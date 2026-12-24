@@ -2,20 +2,16 @@ import { getSessionCookie } from "better-auth/cookies";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
-const authRoutes = new Set(["/login", "/register"]);
-
+/**
+ * A cheap first gate: no session cookie, no app. It only ever sends people to
+ * /login. Whether a cookie is still worth anything takes a database lookup, so
+ * the way back into the app is decided by the login page itself; deciding it
+ * here by the cookie's presence bounced stale cookies between the two forever.
+ */
 export function proxy(request: NextRequest) {
-  const hasSessionCookie = Boolean(getSessionCookie(request));
-  const { pathname } = request.nextUrl;
-
-  if (!hasSessionCookie && !authRoutes.has(pathname)) {
+  if (!getSessionCookie(request)) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
-
-  if (hasSessionCookie && authRoutes.has(pathname)) {
-    return NextResponse.redirect(new URL("/closet", request.url));
-  }
-
   return NextResponse.next();
 }
 
@@ -23,10 +19,11 @@ export const config = {
   matcher: [
     "/closet/:path*",
     "/today/:path*",
+    "/mix/:path*",
     "/looks/:path*",
     "/styles/:path*",
+    "/inspo/:path*",
     "/you/:path*",
-    "/login",
-    "/register",
+    "/welcome/:path*",
   ],
 };

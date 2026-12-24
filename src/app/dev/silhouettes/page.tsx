@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 
-import { ART_FOR_TYPE, Silhouette, silhouetteForType } from "@/components/silhouettes";
+import { ART_FOR_TYPE, Silhouette } from "@/components/silhouettes";
 import { CATEGORIES, CATEGORY_LABELS, pieceTypesFor } from "@/domain";
 
 export const metadata = { title: "Silhouettes" };
@@ -27,22 +27,13 @@ function Cell({
   const mapped = typeId in ART_FOR_TYPE;
   return (
     <li className="flex flex-col items-center gap-1.5">
-      <div className="flex items-end gap-1">
-        <Silhouette
-          typeId={typeId}
-          color={color}
-          secondaryColor={secondaryColor}
-          size={size}
-          title={typeId}
-        />
-        <Silhouette
-          id={silhouetteForType(typeId)}
-          color={color}
-          secondaryColor={secondaryColor}
-          size={Math.round(size * 0.55)}
-          className="opacity-60"
-        />
-      </div>
+      <Silhouette
+        typeId={typeId}
+        color={color}
+        secondaryColor={secondaryColor}
+        size={size}
+        title={typeId}
+      />
       <span className="text-center text-[10px] leading-none opacity-50">
         {typeId}
         {mapped ? "" : " · glyph only"}
@@ -69,7 +60,7 @@ function Panel({ theme, size }: { theme: "light" | "dark"; size: number }) {
                 className="inline-block h-3 w-3 rounded-full ring-1 ring-black/20 dark:ring-white/20"
                 style={{ background: row.color }}
               />
-              {row.label} — art next to the drawn glyph
+              {row.label}
             </div>
             {CATEGORIES.map((category) => (
               <div key={category} className="mt-4">
@@ -118,8 +109,7 @@ export default async function SilhouetteGalleryPage({
         <div className="mx-auto max-w-6xl">
           <h1 className="text-2xl font-bold tracking-tight">Silhouettes</h1>
           <p className="mt-1 text-sm opacity-60">
-            {mapped} of {types.length} piece types have technical-flat art (shown large), each next
-            to its drawn glyph (small, faded), at {size}px. Try{" "}
+            {mapped} of {types.length} piece types have their own art, shown at {size}px. Try{" "}
             <code className="rounded bg-black/5 px-1 py-0.5">?size=120</code> or{" "}
             <code className="rounded bg-black/5 px-1 py-0.5">?size=40</code>.
           </p>

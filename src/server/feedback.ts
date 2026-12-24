@@ -11,8 +11,9 @@ import {
   type Outfit,
   type OutfitEventType,
 } from "@/domain";
-import { isUuid } from "@/lib/llm/generation-request";
 import { requireUser } from "@/lib/session";
+import { ownedContext } from "@/server/looks-queries";
+import { validateOutfitSnapshot } from "@/server/looks-validate";
 import { refreshTasteAfterEvent } from "@/server/taste-core";
 
 /**
@@ -31,12 +32,6 @@ export type RecordOutfitEventInput = {
   lookId?: string;
 };
 
-function isOutfit(value: unknown): value is Outfit {
-  if (typeof value !== "object" || value === null) return false;
-  const o = value as Partial<Outfit>;
-  return typeof o.id === "string" && typeof o.slots === "object" && o.slots !== null;
-}
-
 export async function recordOutfitEvent(input: RecordOutfitEventInput): Promise<{ ok: boolean }> {
   const currentUser = await requireUser();
   const { type, outfit, reason, styleId, occasion, generationId, lookId } = input ?? {};
@@ -44,7 +39,8 @@ export async function recordOutfitEvent(input: RecordOutfitEventInput): Promise<
   if (typeof type !== "string" || !(OUTFIT_EVENT_TYPES as readonly string[]).includes(type)) {
     return { ok: false };
   }
-  if (!isOutfit(outfit)) return { ok: false };
+  const snapshot = validateOutfitSnapshot(outfit);
+  if (!snapshot.ok) return { ok: false };
 
   let storedReason: string | null = null;
   if (type === "disliked") {
@@ -54,18 +50,22 @@ export async function recordOutfitEvent(input: RecordOutfitEventInput): Promise<
     storedReason = reason;
   }
 
-  const scope = isUuid(styleId) ? styleId : null;
-
-  await db.insert(outfitEvents).values({
-    userId: currentUser.id,
-    type,
-    outfit,
-    reason: storedReason,
-    styleId: scope,
-    occasion: typeof occasion === "string" && isOccasionId(occasion) ? occasion : null,
-    generationId: isUuid(generationId) ? generationId : null,
-    lookId: isUuid(lookId) ? lookId : null,
-  });
+  let scope: string | null;
+  try {
+    const context = await ownedContext(currentUser.id, { styleId, generationId, lookId });
+    await db.insert(outfitEvents).values({
+      userId: currentUser.id,
+      type,
+      outfit: snapshot.value,
+      reason: storedReason,
+      occasion: typeof occasion === "string" && isOccasionId(occasion) ? occasion : null,
+      ...context,
+    });
+    scope = context.styleId;
+  } catch (error) {
+    console.warn("[feedback] could not record an outfit event:", error);
+    return { ok: false };
+  }
 
   // Phase 3 (taste memory): learn from this event after the response is sent.
   after(() => refreshTasteAfterEvent(currentUser.id, scope));

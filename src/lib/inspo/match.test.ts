@@ -131,6 +131,25 @@ describe("matchInspoToCloset", () => {
     expect(result.matches[0].score).toBeLessThan(1);
   });
 
+  it("does not let an unrelated accessory, shoe or coat stand in on colour alone", () => {
+    const black = paletteToBlockColor("black");
+    const owned = [
+      block("a1111111-1111-4111-8111-111111111111", { typeId: "belt", color: black, variant: "leather" }),
+      block("a2222222-2222-4222-8222-222222222222", { typeId: "sandals", color: black, variant: "slide" }),
+      block("a3333333-3333-4333-8333-333333333333", { typeId: "denim-jacket", color: black, fit: "regular" }),
+    ];
+    const pictured = analysis([
+      piece({ category: "accessory", typeId: "bag", color: black, material: "leather" }),
+      piece({ category: "footwear", typeId: "boots", color: black, material: "leather" }),
+      piece({ category: "outerwear", typeId: "wool-coat", color: black, fit: "regular" }),
+    ]);
+    expect(matchInspoToCloset(pictured, owned)).toMatchObject({ matches: [], coverage: 0 });
+
+    // The same family still counts.
+    const bomber = piece({ category: "outerwear", typeId: "bomber", color: black, fit: "regular" });
+    expect(matchInspoToCloset(analysis([bomber]), owned).matches).toHaveLength(1);
+  });
+
   it("never matches across categories", () => {
     const result = matchInspoToCloset(
       analysis([piece({ category: "outerwear", typeId: "puffer", fit: "relaxed" })]),

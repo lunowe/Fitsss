@@ -10,22 +10,33 @@ import { inspoErrorMessage } from "@/components/inspo/labels";
 
 /**
  * A picture arrives before its analysis does. This runs the read once, then
- * refreshes the page so the server renders the finished thing.
+ * refreshes the page so the server renders the finished thing. A picture that
+ * already failed is not read again until the person asks for it.
  */
 export function AnalysisPending({ id }: { id: string }) {
   const router = useRouter();
   const started = useRef(false);
+  const mounted = useRef(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (started.current) return;
+    // Tracked apart from the run: strict mode mounts twice, and the one run
+    // belongs to whichever mount is there when it ends.
+    mounted.current = true;
+    const unmount = () => {
+      mounted.current = false;
+    };
+    if (started.current) return unmount;
     started.current = true;
-    let cancelled = false;
 
     void (async () => {
-      const result = await analyzeInspo(id);
-      if (cancelled) return;
+      const result = await analyzeInspo(id, { auto: attempt === 0 }).catch(() => null);
+      if (!mounted.current) return;
+      if (!result) {
+        setProblem("Could not reach Fitsss. Check your connection and try again.");
+        return;
+      }
       if (!result.ok) {
         setProblem(inspoErrorMessage(result.code, result.error));
         return;
@@ -33,9 +44,7 @@ export function AnalysisPending({ id }: { id: string }) {
       router.refresh();
     })();
 
-    return () => {
-      cancelled = true;
-    };
+    return unmount;
   }, [id, router, attempt]);
 
   return (
