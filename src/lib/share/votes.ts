@@ -35,7 +35,7 @@ export function votesLabel(total: number): string {
 export function resultLine(counts: VoteCounts): string {
   const total = totalVotes(counts);
   if (!total) return "No votes yet";
-  return `${splitOf(counts).wear}% would wear it, ${votesLabel(total)}`;
+  return `${splitOf(counts).wear}% yes, ${votesLabel(total)}`;
 }
 
 export const VOTER_COOKIE = "fitsss_voter";

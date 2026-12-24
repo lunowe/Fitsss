@@ -12,7 +12,7 @@ import { STORY, fitInto, planStory, type SheetPlacement } from "./compose";
 import { TEXT_FONT, displayFont, fontsFor } from "./fonts";
 import { SITE_HOST } from "./site";
 import { SHOWCASE } from "./showcase";
-import { LEADING, scoreStretch, setType, titleOf, type SetText } from "./type";
+import { LEADING, inset, scoreStretch, setType, titleOf, type SetText } from "./type";
 
 /**
  * The share pictures. They are drawn by next/og, which knows neither CSS
@@ -161,6 +161,7 @@ export async function storyCard(fit: CardFit, headers?: Record<string, string>):
               fontSize: 216,
               lineHeight: 0.68,
               letterSpacing: -6,
+              marginLeft: -216 * inset(String(fit.score), scoreStretch(fit.score)),
             }}
           >
             {String(fit.score)}
@@ -206,6 +207,7 @@ export async function linkCard(fit: CardFit): Promise<ImageResponse> {
             fontSize: 156,
             lineHeight: 0.68,
             letterSpacing: -4,
+            marginLeft: -156 * inset(String(fit.score), scoreStretch(fit.score)),
           }}
         >
           {String(fit.score)}

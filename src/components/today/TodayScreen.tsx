@@ -463,6 +463,7 @@ export function TodayScreen({
             name={current.name}
             slots={current.slots}
             blocks={blocks}
+            context={context}
           />
         </>
       ) : null}

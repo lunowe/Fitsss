@@ -16,8 +16,9 @@ export const STRETCH = { min: 50, max: 150, step: 5 } as const;
 const TRACKING = -0.02;
 /** Line height everything is drawn with; the distance between lines is `lead`. */
 export const LEADING = 0.86;
-/** Lines sit tight, except under a "g" or a "y", which needs room to hang. */
-const leadOf = (line: string) => (/[gjpqyçQ,;]/.test(line) ? 0.99 : 0.86);
+/** Lines sit tight, except where a "y" would hang into an "l" below it. */
+const leadOf = (line: string, below: string | undefined) =>
+  below && /[gjpqyçQ,;]/.test(line) && /[^acegmnopqrsuvwxyz\s.,]/.test(below) ? 1.04 : LEADING;
 
 const index = new Map([...metrics.chars].map((char, i) => [char, i]));
 
@@ -41,7 +42,7 @@ function read(row: Row, char: string, stretch: number): number {
 }
 
 /** The empty strip before a line's first letter, in em. Pulled in, so lines share one left edge. */
-const inset = (text: string, stretch: number) => read(1, text[0], stretch);
+export const inset = (text: string, stretch: number) => read(1, text[0], stretch);
 
 /** Length of a line in em from ink to ink, tracking included. */
 export function measure(text: string, stretch: number): number {
@@ -105,7 +106,7 @@ export function setType(
   let best: { rank: number; size: number; leads: number; lines: string[] } | null = null;
   for (let n = 1; n <= Math.min(box.maxLines ?? 3, words.length); n++) {
     for (const lines of breaks(words, n)) {
-      const leads = lines.reduce((sum, line, i) => sum + (i < n - 1 ? leadOf(line) : LEADING), 0);
+      const leads = lines.reduce((sum, line, i) => sum + leadOf(line, lines[i + 1]), 0);
       const size = Math.min(
         box.height / leads,
         box.maxSize ?? Infinity,
@@ -130,7 +131,7 @@ export function setType(
       const missing = target - measure(line, stretch);
       const each = missing / Math.max(1, [...line].length - 1);
       // Only the sliver between two cuts is spaced out; a short line stays short.
-      return { text: line, stretch, hang: -inset(line, stretch), spacing: TRACKING + (each < 0.06 ? each : 0), lead: i < lines.length - 1 ? leadOf(line) : LEADING };
+      return { text: line, stretch, hang: -inset(line, stretch), spacing: TRACKING + (each < 0.06 ? each : 0), lead: leadOf(line, lines[i + 1]) };
     }),
   };
 }

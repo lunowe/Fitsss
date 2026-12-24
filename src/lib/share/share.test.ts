@@ -26,8 +26,8 @@ describe("votes", () => {
     expect(splitOf({ wear: 0, change: 0 })).toEqual({ wear: 0, change: 0 });
   });
   it("says it in one line", () => {
-    expect(resultLine({ wear: 3, change: 1 })).toBe("75% would wear it, 4 votes");
-    expect(resultLine({ wear: 1, change: 0 })).toBe("100% would wear it, 1 vote");
+    expect(resultLine({ wear: 3, change: 1 })).toBe("75% yes, 4 votes");
+    expect(resultLine({ wear: 1, change: 0 })).toBe("100% yes, 1 vote");
     expect(resultLine({ wear: 0, change: 0 })).toBe("No votes yet");
   });
   it("only knows two votes and random voter ids", () => {
