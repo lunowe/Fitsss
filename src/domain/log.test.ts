@@ -13,6 +13,7 @@ import {
   mostWorn,
   restingPieces,
   shiftMonth,
+  shortLabel,
   streakAfterToday,
   streakOf,
   wearsPerPiece,
@@ -189,6 +190,14 @@ describe("closetPalette", () => {
   });
 });
 
+describe("shortLabel", () => {
+  it("does not say denim twice", () => {
+    const denim = { name: "Denim blue", hex: "#4c6d9c", family: "blue" as const };
+    expect(shortLabel({ typeId: "denim-jacket", color: denim })).toBe("denim jacket");
+    expect(shortLabel({ typeId: "jeans", color: denim })).toBe("denim blue jeans");
+  });
+});
+
 describe("logFacts", () => {
   const days = (n: number, slots: (i: number) => Partial<OutfitSlots>) =>
     Array.from({ length: n }, (_, i) => fit(`2026-05-${String(i + 1).padStart(2, "0")}`, slots(i)));
@@ -198,11 +207,12 @@ describe("logFacts", () => {
   });
 
   it("only names a workhorse that beats the rest combined", () => {
-    const blocks = [block("shoes", "footwear"), block("s2", "footwear"), block("s3", "footwear")];
+    const blocks = [block("shoes", "footwear", { typeId: "sneakers" }), block("s2", "footwear"), block("s3", "footwear")];
     const clear = logFacts(blocks, days(9, (i) => ({ footwear: i < 5 ? "shoes" : i < 7 ? "s2" : "s3" })));
-    expect(clear.find((f) => f.id === "workhorse")?.text).toBe(
-      "Your shoes worked harder than your other 2 pairs of shoes put together.",
-    );
+    expect(clear.find((f) => f.id === "workhorse")).toMatchObject({
+      figure: 5,
+      text: "days in your white sneakers. That beats your other 2 pairs of shoes put together.",
+    });
     const tied = logFacts(blocks, days(8, (i) => ({ footwear: i < 4 ? "shoes" : i < 6 ? "s2" : "s3" })));
     expect(tied.find((f) => f.id === "workhorse")).toBeUndefined();
   });
@@ -211,14 +221,14 @@ describe("logFacts", () => {
     const black = { name: "Black", hex: "#111111", family: "neutral" as const };
     const blocks = [block("t", "top", { color: black }), block("b", "bottom", { color: black }), block("shoes", "footwear")];
     const facts = logFacts(blocks, days(6, (i) => ({ top: "t", bottom: "b", footwear: i < 3 ? "shoes" : "other" })));
-    expect(facts.find((f) => f.id === "color")?.text).toBe("You wore black on 6 of 6 logged days.");
+    expect(facts.find((f) => f.id === "color")).toMatchObject({ figure: 6, text: "of 6 logged days had black in them." });
   });
 
   it("reports repeats honestly", () => {
     const same = logFacts([], days(6, (i) => ({ top: i % 2 ? "a" : "b" })));
-    expect(same.find((f) => f.id === "variety")?.text).toBe("2 different fits across 6 logged days.");
+    expect(same.find((f) => f.id === "variety")).toMatchObject({ figure: 2, text: "different fits across 6 logged days." });
     const fresh = logFacts([], days(6, (i) => ({ top: `t${i}` })));
-    expect(fresh.find((f) => f.id === "variety")?.text).toBe("6 days logged and never the same fit twice.");
+    expect(fresh.find((f) => f.id === "variety")).toMatchObject({ figure: 6, text: "days logged and never the same fit twice." });
   });
 });
 

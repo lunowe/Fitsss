@@ -358,6 +358,71 @@ export const fitVotes = pgTable(
   (table) => [primaryKey({ columns: [table.fitId, table.voterId] })],
 );
 
+/**
+ * Fit of the week: one entry per person per week, pointing at a shared fit. The
+ * theme is not stored, it follows from the week (src/domain/challenge.ts).
+ */
+export const challengeEntries = pgTable(
+  "challenge_entries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    /** ISO week in UTC, e.g. "2026-W52". */
+    week: text("week").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    fitId: text("fit_id")
+      .notNull()
+      .references(() => sharedFits.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("challenge_entries_week_user_idx").on(table.week, table.userId),
+    index("challenge_entries_fit_idx").on(table.fitId),
+  ],
+);
+
+/** One head-to-head: this person preferred `winner` over `loser`. */
+export const challengeVotes = pgTable(
+  "challenge_votes",
+  {
+    week: text("week").notNull(),
+    voterId: text("voter_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    winnerId: uuid("winner_id")
+      .notNull()
+      .references(() => challengeEntries.id, { onDelete: "cascade" }),
+    loserId: uuid("loser_id")
+      .notNull()
+      .references(() => challengeEntries.id, { onDelete: "cascade" }),
+    /** Both entry ids in order, so a pair counts once per person whichever side won. */
+    pair: text("pair").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.voterId, table.pair] }),
+    index("challenge_votes_week_idx").on(table.week),
+    index("challenge_votes_winner_idx").on(table.winnerId),
+    index("challenge_votes_loser_idx").on(table.loserId),
+  ],
+);
+
+/** "This does not belong here." Three separate reports hide an entry. */
+export const challengeReports = pgTable(
+  "challenge_reports",
+  {
+    entryId: uuid("entry_id")
+      .notNull()
+      .references(() => challengeEntries.id, { onDelete: "cascade" }),
+    reporterId: text("reporter_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.entryId, table.reporterId] })],
+);
+
 /** Calls made per scope, kind and UTC day. Scope is a user id, or "*" for everyone. */
 export const usageCounters = pgTable(
   "usage_counters",

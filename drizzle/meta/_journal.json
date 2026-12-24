@@ -43,6 +43,13 @@
       "when": 1798149278143,
       "tag": "0005_workable_scarlet_witch",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798150218840,
+      "tag": "0006_perfect_bill_hollister",
+      "breakpoints": true
     }
   ]
 }

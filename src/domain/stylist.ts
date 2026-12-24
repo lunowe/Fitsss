@@ -514,3 +514,12 @@ export function composeOutfits(closet: Block[], options: ComposeOptions): Compos
     return { name, slots: c.slots, why: `${lead.note} ${second.note}`, tip: tipFor(c.slots, byId), score: c.score };
   });
 }
+
+/** A short name for a fit put together by hand. The same pieces always get the same one. */
+export function nameOutfit(slots: OutfitSlots, byId: Map<string, Block>): string {
+  const seed = outfitBlockIds(slots)
+    .join()
+    .split("")
+    .reduce((h, ch) => (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0, 7);
+  return nameFor(slots, blocksForSlots(slots, byId), byId, seededRandom(seed));
+}

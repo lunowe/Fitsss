@@ -1,3 +1,4 @@
+import { getPieceType } from "./catalog";
 import { outfitBlockIds, type OutfitSlots } from "./outfit";
 import { CATEGORY_LABELS, type Block, type Category } from "./types";
 
@@ -217,15 +218,23 @@ export function closetPalette(
     .sort((a, b) => b.pieces - a.pieces || a.name.localeCompare(b.name));
 }
 
+/** "white sneakers": enough to recognise a piece inside a sentence. */
+export function shortLabel(block: Pick<Block, "typeId" | "color">): string {
+  const type = (getPieceType(block.typeId)?.label ?? block.typeId).toLowerCase();
+  const color = block.color.name.toLowerCase();
+  // "Denim blue denim jacket" says denim twice.
+  return color.split(" ").some((word) => type.includes(word)) ? type : `${color} ${type}`;
+}
+
 /* ------------------------------------------------------------------ */
 /* Facts                                                               */
 /* ------------------------------------------------------------------ */
 
 export interface LogFact {
   id: "workhorse" | "core" | "color" | "variety";
-  /** The number worth setting large, already formatted. */
-  figure: string;
-  /** One sentence that reads on its own, without the figure. */
+  /** The counted number, set large. */
+  figure: number;
+  /** The rest of the sentence that starts with the figure. */
   text: string;
   /** Pieces the sentence is about, most worn first. */
   blockIds: string[];
@@ -234,15 +243,15 @@ export interface LogFact {
 /** Below this many logged days, "always" and "most" are just noise. */
 const MIN_FACT_DAYS = 5;
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const CATEGORY_REST: Record<Category, [one: string, many: string]> = {
-  top: ["top", "tops"],
-  layer: ["layer", "layers"],
-  outerwear: ["jacket", "jackets"],
-  bottom: ["bottom", "bottoms"],
-  footwear: ["pair of shoes", "pairs of shoes"],
-  accessory: ["accessory", "accessories"],
-  fullbody: ["full-body piece", "full-body pieces"],
+/** What the rest of a category is called mid-sentence. */
+const RIVALS: Record<Category, string> = {
+  top: "tops",
+  layer: "layers",
+  outerwear: "jackets",
+  bottom: "bottoms",
+  footwear: "pairs of shoes",
+  accessory: "accessories",
+  fullbody: "full-body pieces",
 };
 
 /** Sentences about the log that hold up against the log. At most one per kind. */
@@ -263,11 +272,10 @@ export function logFacts(blocks: readonly Block[], fits: readonly WornFit[]): Lo
     const mine = wears.get(block.id)!.days;
     const theirs = rivals.reduce((sum, other) => sum + (wears.get(other.id)?.days ?? 0), 0);
     if (rivals.length < 2 || mine <= theirs) continue;
-    const [, many] = CATEGORY_REST[block.category];
     facts.push({
       id: "workhorse",
-      figure: `${mine}`,
-      text: `Your ${block.label} worked harder than your other ${rivals.length} ${many} put together.`,
+      figure: mine,
+      text: `days in your ${shortLabel(block)}. That beats your other ${rivals.length} ${RIVALS[block.category]} put together.`,
       blockIds: [block.id],
     });
     break;
@@ -285,8 +293,8 @@ export function logFacts(blocks: readonly Block[], fits: readonly WornFit[]): Lo
   if (core.length >= 2 && core.length * 3 <= owned.length) {
     facts.push({
       id: "core",
-      figure: `${core.length}`,
-      text: `${plural(core.length, "piece does", "pieces do")} half the work. The other ${owned.length - core.length} share the rest.`,
+      figure: core.length,
+      text: `pieces do half the work. The other ${owned.length - core.length} share the rest.`,
       blockIds: core,
     });
   }
@@ -308,23 +316,19 @@ export function logFacts(blocks: readonly Block[], fits: readonly WornFit[]): Lo
   if (favorite && favorite.days.size * 2 >= days && favorite.days.size > (second?.days.size ?? 0)) {
     facts.push({
       id: "color",
-      figure: `${favorite.days.size}`,
-      text: `You wore ${favorite.name.toLowerCase()} on ${favorite.days.size} of ${days} logged days.`,
+      figure: favorite.days.size,
+      text: `of ${days} logged days had ${favorite.name.toLowerCase()} in them.`,
       blockIds: [...favorite.ids].sort((a, b) => (wears.get(b)?.days ?? 0) - (wears.get(a)?.days ?? 0)),
     });
   }
 
   /* How often a fit came back. */
   const different = distinctFits(fits);
-  facts.push({
-    id: "variety",
-    figure: `${different}`,
-    text:
-      different >= days
-        ? `${plural(days, "day", "days")} logged and never the same fit twice.`
-        : `${plural(different, "different fit", "different fits")} across ${plural(days, "logged day", "logged days")}.`,
-    blockIds: [],
-  });
+  facts.push(
+    different >= days
+      ? { id: "variety", figure: days, text: "days logged and never the same fit twice.", blockIds: [] }
+      : { id: "variety", figure: different, text: `different ${different === 1 ? "fit" : "fits"} across ${days} logged days.`, blockIds: [] },
+  );
 
   return facts;
 }
