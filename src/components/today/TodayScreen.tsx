@@ -399,7 +399,7 @@ export function TodayScreen({
       </div>
 
       <BottomBar>
-        <Button variant="secondary" className="flex-1 text-label" onClick={() => generate({ asked: Boolean(steer.trim()) })} disabled={pending}>
+        <Button variant="secondary" className="flex-1 px-3 text-label" onClick={() => generate({ asked: Boolean(steer.trim()) })} disabled={pending}>
           <Shuffle size={19} strokeWidth={2.2} className={pending ? "animate-pulse motion-reduce:animate-none" : undefined} aria-hidden />
           {pending ? "Styling…" : "New fits"}
         </Button>
@@ -409,7 +409,7 @@ export function TodayScreen({
             Share it
           </Button>
         ) : (
-          <Button className="flex-1" onClick={() => current && wear(current)} disabled={!current || acting || pending}>
+          <Button className="flex-1 px-3" onClick={() => current && wear(current)} disabled={!current || acting || pending}>
             <Check size={20} strokeWidth={2.4} aria-hidden />
             Wear this
           </Button>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
-import { CATEGORIES, countFits, type Block } from "@/domain";
+import { CATEGORIES, countFits, paperHex, type Block } from "@/domain";
 import { cn } from "@/lib/utils";
 
 import { DemoGarment } from "./DemoFit";
@@ -76,8 +76,9 @@ export function Multiplier({ closet, aspects }: { closet: Block[]; aspects: Reco
                   onClick={() => toggle(block.id)}
                   className={cn(
                     "relative flex aspect-square w-full items-center justify-center rounded-2xl p-2 transition-[background-color,transform] duration-150 ease-out active:scale-90",
-                    on ? "bg-[#ffdf5e]" : "bg-transparent",
+                    !on && "!bg-transparent",
                   )}
+                  style={{ backgroundColor: paperHex("butter") }}
                 >
                   <span
                     className={cn("block transition-opacity duration-150", on ? "opacity-100" : "opacity-55")}

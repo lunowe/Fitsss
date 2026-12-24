@@ -29,6 +29,13 @@ export function getBackdrop(id: string | null | undefined): Backdrop | undefined
   return BACKDROPS.find((b) => b.id === id);
 }
 
+/** The hex of a paper by name, for fixed brand surfaces. */
+export function paperHex(id: string): string {
+  const paper = getBackdrop(id);
+  if (!paper) throw new Error(`Unknown backdrop: ${id}`);
+  return paper.hex;
+}
+
 /** Stable small hash, so the same outfit always lands on the same paper. */
 export function hashString(value: string): number {
   let h = 2166136261;

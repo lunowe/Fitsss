@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { countFits } from "@/domain";
+import { countFits, paperHex } from "@/domain";
 
 import { AskFriends } from "./AskFriends";
 import { DEMO_ASPECTS, DEMO_CLOSET, DEMO_SPRITE, demoMonth } from "./demo";
@@ -57,7 +57,7 @@ export function Landing() {
         </div>
       </section>
 
-      <section className="bg-[#ff9ecb] text-black">
+      <section className="text-black" style={{ backgroundColor: paperHex("bubblegum") }}>
         <div className="mx-auto max-w-[1240px] px-5 pb-[calc(env(safe-area-inset-bottom)+28px)] pt-20 md:px-10 md:pt-32">
           <p className="max-w-[24ch] text-[24px] font-bold leading-[1.2] md:text-[34px]">
             This demo closet has {DEMO_CLOSET.length} pieces and makes {countFits(DEMO_CLOSET).toLocaleString("en-US")} outfits. What does yours make?

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import type { Block, OutfitSlots } from "@/domain";
+import { paperHex, type Block, type OutfitSlots } from "@/domain";
 
 import { DemoFit } from "./DemoFit";
 import { Justified } from "./Justified";
@@ -18,7 +18,7 @@ export function AskFriends({ closet, aspects, slots }: { closet: Block[]; aspect
   const change = 2 + (vote === "change" ? 1 : 0);
 
   return (
-    <section className="bg-[#2b50f0] text-white">
+    <section className="text-white" style={{ backgroundColor: paperHex("cobalt") }}>
       <div className="mx-auto grid max-w-[1240px] items-center gap-x-20 gap-y-10 px-5 py-20 md:grid-cols-2 md:px-10 md:py-32">
         <div className="order-1 md:order-2">
           <Justified size={18.77} lines={[["Can’t decide?", 66], ["Send it", 134]]} />
@@ -28,7 +28,7 @@ export function AskFriends({ closet, aspects, slots }: { closet: Block[]; aspect
         </div>
 
         <div className="order-2 mx-auto w-full max-w-[440px] md:order-1">
-          <div className="overflow-hidden rounded-[36px] bg-[#ffdf5e] text-black">
+          <div className="overflow-hidden rounded-[36px] text-black" style={{ backgroundColor: paperHex("butter") }}>
             <DemoFit closet={closet} aspects={aspects} slots={slots} className="mx-auto w-[86%] pt-2" />
             <div className="p-4 pt-2">
               <p className="text-display wear-relaxed px-1 pb-4 text-[23px]">Would you wear it?</p>

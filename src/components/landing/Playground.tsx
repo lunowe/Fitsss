@@ -73,7 +73,7 @@ export function Playground({ closet, aspects, first }: { closet: Block[]; aspect
           </div>
         </div>
 
-        <div className="relative mx-auto mt-3 w-full max-w-[min(100%,max(210px,calc((100svh-425px)*0.8)))] md:mt-0 md:max-w-[min(100%,max(320px,calc((100svh-250px)*0.8)))]">
+        <div className="relative mx-auto mt-3 w-full max-w-[min(100%,max(150px,calc((100svh-425px)*0.8)))] md:mt-0 md:max-w-[min(100%,max(320px,calc((100svh-250px)*0.8)))]">
           {leaving ? (
             <DemoFit key={`out-${leaving.key}`} closet={closet} aspects={aspects} slots={leaving.slots} motion="out" className="!absolute inset-0" />
           ) : null}
