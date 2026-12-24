@@ -67,7 +67,7 @@ export const THEMES: readonly Theme[] = [
   {
     id: "tone-on-tone",
     title: "Tone on tone",
-    brief: "One color family from collar to hem.",
+    brief: "Colors that sit close together, collar to hem.",
     backdrop: "butter",
     test: (p) => {
       const worn = garments(p).filter((x) => x.category !== "footwear").map(lch);

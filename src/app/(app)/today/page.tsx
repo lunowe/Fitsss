@@ -13,6 +13,7 @@ import { getFitLog } from "@/server/log-queries";
 import { getLatestGeneration } from "@/server/generations-queries";
 import { listStyles } from "@/server/styles-queries";
 import { getTasteCounts } from "@/server/taste-queries";
+import { getWeekBanner } from "@/server/week-queries";
 
 export const metadata: Metadata = {
   title: "Today",
@@ -27,12 +28,13 @@ function dateInWords(now: Date, timeZone: string): string {
 
 export default async function TodayPage({ searchParams }: Props) {
   const { pin } = await searchParams;
-  const [blocks, styles, latest, timeZone, log] = await Promise.all([
+  const [blocks, styles, latest, timeZone, log, week] = await Promise.all([
     listBlocks(),
     listStyles(),
     getLatestGeneration(),
     getTimeZone(),
     getFitLog(),
+    getWeekBanner(),
   ]);
   const now = new Date();
   const fresh = latest !== null && dayKey(new Date(latest.createdAt), timeZone) === dayKey(now, timeZone);
@@ -62,6 +64,7 @@ export default async function TodayPage({ searchParams }: Props) {
           pinnedBlock={pinnedBlock}
           tasteEvents={taste.events}
           streak={log.streak}
+          week={week}
         />
       ) : (
         <EmptyState

@@ -10,6 +10,7 @@ import { WornMoment } from "@/components/log/WornMoment";
 import { ScoreBreakdown } from "@/components/outfit";
 import { ShareFitSheet } from "@/components/share/ShareFitSheet";
 import { BottomBar, Chip, ChipRow, InsetGroup, Row, RowIcon, Sheet } from "@/components/shell";
+import { WeekBanner } from "@/components/week/WeekBanner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -28,6 +29,7 @@ import { recordOutfitEvent } from "@/server/feedback";
 import { generateOutfits, swapSlot } from "@/server/generate";
 import { markWorn, saveLook, undoWorn } from "@/server/looks";
 import { getWeather } from "@/server/weather";
+import type { WeekBannerData } from "@/server/week-queries";
 
 import { OutfitCarousel } from "./OutfitCarousel";
 import { PinnedRow, type PinnedBlock } from "./PinnedRow";
@@ -95,6 +97,7 @@ export function TodayScreen({
   pinnedBlock = null,
   tasteEvents = 0,
   streak,
+  week,
 }: {
   blocks: Block[];
   styles: StyleOption[];
@@ -109,6 +112,7 @@ export function TodayScreen({
   tasteEvents?: number;
   /** Days in a row with something worn, before today's tap. */
   streak: Streak;
+  week: WeekBannerData;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -378,6 +382,7 @@ export function TodayScreen({
       )}
 
       <div className="mt-8 px-4">
+        <WeekBanner data={week} className="mb-6" />
         <InsetGroup>
           <Row
             leading={
