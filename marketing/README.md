@@ -16,7 +16,7 @@ the app: `npm i -g playwright && playwright install chromium`, then run with
 
 | Film | Length | Hook | Post it with |
 |---|---|---|---|
-| `nothing-to-wear` | 14 s | "Nothing to wear?" buried under the clothes | "24 pieces. Guess how many outfits before the end." |
+| `nothing-to-wear` | 15 s | "Nothing to wear?" buried under the clothes | "24 pieces. Guess how many outfits before the end." |
 | `pick-one` | 17 s | Five duels against a clock | "Comment your five. Wrong answers only." |
 | `date-at-eight` | 16 s | It is 7:46 and there is a date at eight | "POV: the group chat dresses you" |
 | `how-does-it-fit` | 12 s | Letters and cloth stretch together | "slim, regular, relaxed, oversized. Which one are you?" |

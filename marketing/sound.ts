@@ -158,8 +158,8 @@ export function renderSound({ seconds, cues, groove }: CueSheet): Buffer {
   wav.writeUInt32LE(length * 4, 40);
   for (let i = 0; i < length; i++) {
     const tail = Math.min(1, (length - i) / (RATE * 0.05));
-    wav.writeInt16LE(Math.round(Math.tanh(left[i] * gain) * 31000 * tail), 44 + i * 4);
-    wav.writeInt16LE(Math.round(Math.tanh(right[i] * gain) * 31000 * tail), 46 + i * 4);
+    wav.writeInt16LE(Math.round(Math.tanh(left[i] * gain) * 27000 * tail), 44 + i * 4);
+    wav.writeInt16LE(Math.round(Math.tanh(right[i] * gain) * 27000 * tail), 46 + i * 4);
   }
   return wav;
 }

@@ -14,18 +14,20 @@ FILMS["nothing-to-wear"] = (() => {
   for (let b = 13; b < 15; b += 0.5) cuts.push(b);
   for (let b = 15; b < 17; b += 0.25) cuts.push(b);
   for (let b = 17; b < 18; b += 0.125) cuts.push(b);
-  const STOP = 18.5;
-  const PILE = Array.from({ length: 44 }, (_, i) => 2.5 + 4.4 * (i / 44) ** 0.72);
+  // The full count holds for a second before the last fit lands.
+  const STOP = 20;
+  const END = 25;
+  const PILE = Array.from({ length: 44 }, (_, i) => 1.5 + 5.4 * (i / 44) ** 0.72);
 
   return {
-    beats: 28,
-    groove: [[2, 8], [9, 18], [19, 27.5]],
+    beats: 30,
+    groove: [[1, 8], [9, 18], [STOP + 1, 29.5]],
     cues: [
       [0, "slam"], [1, "slam", 0.8],
       ...PILE.filter((_, i) => i % 2 === 0).map((b) => [b + 0.5, "thud", 0.5]),
       [8, "whoosh"],
       ...cuts.map((b, i) => [b, "tick", i < 8 ? 1 : 0.7]),
-      [17, "riser"], [STOP, "hit"], [23, "slam"], [23.5, "tick"], [24, "tick"],
+      [17, "riser"], [18, "slam"], [STOP, "hit"], [END, "slam"], [END + 0.5, "tick"], [END + 1, "tick"],
     ],
     build(stage) {
       const rand = random(12);
@@ -87,14 +89,14 @@ FILMS["nothing-to-wear"] = (() => {
           count.wear(56 + Math.log10(shown) * 27 + 6 * (1 - span(since, 0, 0.12)));
           count.node.style.color = unit.node.style.color = data.ink;
         }
-        if (show(last, b >= STOP && b < 23)) {
+        if (show(last, b >= STOP && b < END)) {
           const since = t - STOP * BEAT;
           hero.drop(since, { stagger: 0.06, length: 0.55, height: 700 });
           score.text(String(Math.round(DATA.hero.score * outCubic(span(since, 0.1, 0.55)))));
           score.wear(lerp(50, 138, land(span(since, 0.1, 0.8))));
           verdict.node.style.opacity = span(since, 0.75, 0.12);
         }
-        if (show(end.root, b >= 23)) end.at(t - 23 * BEAT);
+        if (show(end.root, b >= END)) end.at(t - END * BEAT);
       };
     },
   };
