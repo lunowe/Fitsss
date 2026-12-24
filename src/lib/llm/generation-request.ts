@@ -44,7 +44,7 @@ function idList(value: unknown): string[] {
   for (const entry of value) {
     if (typeof entry !== "string") continue;
     const id = entry.trim();
-    if (!id || out.includes(id)) continue;
+    if (!isUuid(id) || out.includes(id)) continue;
     out.push(id);
     if (out.length >= MAX_ID_LIST_LENGTH) break;
   }

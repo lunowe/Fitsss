@@ -13,6 +13,7 @@ import { firstNameOf, slotsMatch, validateShareInput, type ShareContext } from "
 import { VOTER_COOKIE, VOTER_MAX_AGE, isVote, isVoterId, totalVotes, type Vote, type VoteCounts } from "@/lib/share/votes";
 import { rowToBlock } from "@/server/blocks-queries";
 import { countVotes, getSharedFit, getVote, rowToSharedFit } from "@/server/share-queries";
+import { allowNewVoter } from "@/server/usage";
 
 type Failed = { ok: false; errors: string[] };
 export type ShareFitResult = { ok: true; fit: SharedFit } | Failed;
@@ -159,6 +160,7 @@ export async function voteOnFit(id: string, vote: Vote): Promise<VoteResult> {
   if (!(await getVote(id, voterId))) {
     const votes = (await countVotes([id])).get(id)!;
     if (totalVotes(votes) >= MAX_VOTES_PER_FIT) return { ok: false, errors: ["Voting on this fit is closed"] };
+    if (!(await allowNewVoter(id))) return { ok: false, errors: ["A lot of votes came from your network today. Try again tomorrow."] };
   }
   await db
     .insert(fitVotes)

@@ -67,14 +67,14 @@ describe("validateGenerationRequest", () => {
     expect(result.ok && result.request.steer?.length).toBe(200);
   });
 
-  it("keeps id lists as unique strings and lets a pin win over an exclusion", () => {
+  it("keeps id lists as unique uuids and lets a pin win over an exclusion", () => {
+    const [a, b, c] = ["a", "b", "c"].map((x) => `${x.repeat(8)}-0000-4000-8000-000000000000`);
     const result = validateGenerationRequest(
-      base({ pinned: ["a", "a", 7, " b "], excluded: ["b", "c", null] }),
+      base({ pinned: [a, a, 7, ` ${b} `, "x".repeat(5000)], excluded: [b, c, null, "nope"] }),
     );
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.request.pinned).toEqual(["a", "b"]);
-    expect(result.request.excluded).toEqual(["c"]);
+    if (!result.ok) throw new Error("expected ok");
+    expect(result.request.pinned).toEqual([a, b]);
+    expect(result.request.excluded).toEqual([c]);
   });
 
   it("rejects a styleId that is not a uuid", () => {

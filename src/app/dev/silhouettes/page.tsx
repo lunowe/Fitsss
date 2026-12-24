@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { notFound } from "next/navigation";
 
 import { ART_FOR_TYPE, Silhouette } from "@/components/silhouettes";
 import { CATEGORIES, CATEGORY_LABELS, pieceTypesFor } from "@/domain";
@@ -97,6 +98,8 @@ export default async function SilhouetteGalleryPage({
 }: {
   searchParams: Promise<{ size?: string }>;
 }) {
+  // Guarded here, not in a layout: a layout still ships the page it hides.
+  if (process.env.NODE_ENV === "production") notFound();
   const { size: raw } = await searchParams;
   const parsed = Number(raw);
   const size = Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 320) : 64;

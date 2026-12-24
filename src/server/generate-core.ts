@@ -260,6 +260,8 @@ export async function generateOutfitsForUser(
   let lastProblems: string[] = [];
 
   for (let attempt = 0; useModel && attempt < 2 && outfits.length === 0; attempt++) {
+    // A second try is a second bill.
+    if (attempt > 0 && !(await consumeQuota(userId, "generate")).ok) break;
     const prompt = buildOutfitPrompt({
       candidates,
       request,
@@ -361,7 +363,7 @@ export async function generateOutfitsForUser(
 export async function swapSlotForUser(userId: string, input: SwapSlotInput): Promise<SwapSlotResult> {
   const { generationId, outfitId, slot, toBlockId, fromBlockId } = input ?? {};
 
-  if (!isUuid(generationId) || !isUuid(toBlockId)) {
+  if (!isUuid(generationId) || !isUuid(toBlockId) || (fromBlockId != null && !isUuid(fromBlockId))) {
     return { ok: false, error: "That swap does not look right." };
   }
   if (typeof outfitId !== "string" || !outfitId) {

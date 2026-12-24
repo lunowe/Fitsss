@@ -1,8 +1,12 @@
 import "server-only";
 
-import { lt, sql } from "drizzle-orm";
+import { createHmac } from "node:crypto";
+import { and, eq, lt, sql } from "drizzle-orm";
+import { getIP } from "better-auth/api";
+import { headers } from "next/headers";
 import { db } from "@/db";
 import { usageCounters } from "@/db/schema";
+import { auth } from "@/lib/auth";
 import { isLlmConfigured } from "@/lib/llm/client";
 
 /**
@@ -31,7 +35,7 @@ function limitFor(kind: QuotaKind, who: "perUser" | "global"): number {
 }
 
 /** Adds one, unless the scope is already at its limit. One statement, so parallel calls cannot overshoot. */
-async function take(scope: string, kind: QuotaKind, day: string, limit: number): Promise<boolean> {
+async function take(scope: string, kind: QuotaKind | "vote", day: string, limit: number): Promise<boolean> {
   if (limit <= 0) return false;
   const rows = await db
     .insert(usageCounters)
@@ -59,4 +63,21 @@ export async function consumeQuota(userId: string, kind: QuotaKind): Promise<Quo
     return { ok: false, error: `Fitsss is very busy today and is out of ${label}. Try again tomorrow.` };
   }
   return { ok: true };
+}
+
+/** New voters one network may add to one fit per day. A party or an office shares one address. */
+const VOTERS_PER_NETWORK = 40;
+
+/**
+ * Votes on shared fits need no account, so the address is what slows a script
+ * down. Only a keyed hash of it is stored, and only until the next day.
+ */
+export async function allowNewVoter(fitId: string): Promise<boolean> {
+  const ip = getIP(await headers(), auth.options);
+  if (!ip) return true;
+  const day = new Date().toISOString().slice(0, 10);
+  const scope = createHmac("sha256", process.env.BETTER_AUTH_SECRET ?? "").update(`${day}:${fitId}:${ip}`).digest("base64url");
+  const allowed = await take(scope, "vote", day, VOTERS_PER_NETWORK);
+  await db.delete(usageCounters).where(and(eq(usageCounters.kind, "vote"), lt(usageCounters.day, day)));
+  return allowed;
 }
