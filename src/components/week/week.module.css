@@ -1,0 +1,173 @@
+/*
+ * The duel. One fit lies in the top left corner of the paper and the other in
+ * the bottom right, both at one scale: the largest at which they clear each
+ * other, sideways or up and down. `--w1`, `--h1`, `--w2` and `--h2` are the
+ * drawn sizes in sheet units, so `--u` is the length of one unit.
+ */
+.arena {
+  container-type: size;
+  position: relative;
+}
+.field {
+  --u: min(
+    100cqw / max(var(--w1), var(--w2)),
+    100cqh / max(var(--h1), var(--h2)),
+    4.4px,
+    max(100cqw / (var(--w1) + var(--w2) + 3), 100cqh / (var(--h1) + var(--h2) + 1))
+  );
+  position: absolute;
+  inset: 0;
+}
+.first,
+.second {
+  position: absolute;
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+}
+.first {
+  --w: var(--w1);
+  --h: var(--h1);
+  top: 0;
+  left: 0;
+}
+.second {
+  --w: var(--w2);
+  --h: var(--h2);
+  right: 0;
+  bottom: 0;
+}
+/* One fit on its own, centred. */
+.cutout {
+  --u: min(100cqw / var(--w), 100cqh / var(--h), 4.4px);
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+}
+/* The whole sheet, shifted so its drawing starts at the corner of the box. */
+.fit {
+  position: absolute;
+  width: calc(100 * var(--u));
+  left: calc(var(--x) * var(--u) * -1);
+  top: calc(var(--y) * var(--u) * -1);
+}
+
+/* The next pair lands once the last one is out of the way. */
+.land :global(.fit-drop) {
+  animation-duration: 420ms;
+  animation-delay: calc(var(--wait, 0ms) + var(--i, 0) * 38ms);
+}
+
+/* The one you left: every piece lets go and falls off the paper. */
+@keyframes fall {
+  30% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(150cqh) rotate(var(--spin, 24deg));
+  }
+}
+.loser {
+  z-index: 4;
+}
+.loser span span {
+  animation: fall 420ms cubic-bezier(0.5, 0, 0.9, 0.5) both;
+  animation-delay: calc(var(--i, 0) * 16ms);
+}
+.loser span span:nth-child(even) {
+  --spin: -31deg;
+}
+
+/* The one you would wear: up, bigger, and off to the next round. */
+@keyframes win {
+  42%,
+  66% {
+    transform: scale(1.15) rotate(-2deg);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.5) rotate(-6deg);
+    opacity: 0;
+  }
+}
+.winner {
+  z-index: 5;
+  animation: win 460ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+@keyframes pass {
+  to {
+    opacity: 0;
+    transform: translateX(var(--to, -60%));
+  }
+}
+.passed {
+  animation: pass 220ms ease-in both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loser span span,
+  .winner,
+  .passed {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* How the pick is doing with everybody else, in the corner next to it. */
+@keyframes tell {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  24%,
+  86% {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.result {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  animation: tell 900ms var(--ease-land) both;
+}
+.result[data-side="0"] {
+  top: 4px;
+  right: 0;
+  text-align: right;
+}
+.result[data-side="1"] {
+  bottom: 4px;
+  left: 0;
+}
+/* No free corner on a short screen, so it becomes a tag that reads on top of anything. */
+@container (max-height: 420px) {
+  .result {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px 9px 12px;
+    border-radius: 999px;
+    background: var(--ink);
+    color: var(--on-ink);
+  }
+  .result .big {
+    font-size: 28px;
+  }
+  .result .small {
+    margin: 0;
+    font-size: 13px;
+    line-height: 18px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .result {
+    animation-timing-function: linear;
+  }
+}

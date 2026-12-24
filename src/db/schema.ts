@@ -6,6 +6,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -194,13 +195,20 @@ export const looks = pgTable(
     /** WeatherSnapshot at save time, if any. */
     weather: jsonb("weather"),
     generationId: uuid("generation_id").references(() => generations.id, { onDelete: "set null" }),
+    /** Outfit.id at save time, so saving the same card twice is one look. */
+    outfitId: text("outfit_id"),
     wornCount: integer("worn_count").notNull().default(0),
     lastWornAt: timestamp("last_worn_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
   },
-  (table) => [index("looks_user_idx").on(table.userId, table.archivedAt)],
+  (table) => [
+    index("looks_user_idx").on(table.userId, table.archivedAt),
+    uniqueIndex("looks_user_outfit_idx")
+      .on(table.userId, table.outfitId)
+      .where(sql`${table.archivedAt} is null and ${table.outfitId} is not null`),
+  ],
 );
 
 /** Feedback signal: saved, liked, disliked (+reason), worn, swapped. Feeds taste memory in phase 3. */
@@ -223,7 +231,11 @@ export const outfitEvents = pgTable(
     lookId: uuid("look_id").references(() => looks.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index("outfit_events_user_created_idx").on(table.userId, table.createdAt)],
+  (table) => [
+    index("outfit_events_user_created_idx").on(table.userId, table.createdAt),
+    index("outfit_events_generation_idx").on(table.generationId),
+    index("outfit_events_look_idx").on(table.lookId),
+  ],
 );
 
 /* ------------------------------------------------------------------ */
@@ -249,6 +261,8 @@ export const tasteNotes = pgTable(
     /** Number of outfit_events that had been considered at the last refresh. */
     eventCount: integer("event_count").notNull().default(0),
     lastRefreshedAt: timestamp("last_refreshed_at", { withTimezone: true }),
+    /** Claimed before a refresh calls the model, so two events never both pay. */
+    refreshStartedAt: timestamp("refresh_started_at", { withTimezone: true }),
     model: text("model"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -286,10 +300,138 @@ export const inspos = pgTable(
     analysis: jsonb("analysis"),
     /** InspoMatch from src/domain/inspo.ts. */
     match: jsonb("match"),
+    /** Why the last analysis failed, null when it worked or never ran. */
+    analysisError: text("analysis_error"),
+    analysisAttempts: integer("analysis_attempts").notNull().default(0),
     styleId: uuid("style_id").references(() => styles.id, { onDelete: "set null" }),
     note: text("note"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index("inspos_user_created_idx").on(table.userId, table.createdAt), index("inspos_style_idx").on(table.styleId)],
+);
+
+/* ------------------------------------------------------------------ */
+/* Phase 5: sharing, votes, usage limits                                */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A fit made public at /f/[id]. It holds a snapshot, never block ids: editing
+ * or archiving a piece later must not change what somebody already shared, and
+ * nicknames, notes and account details never leave the closet.
+ */
+export const sharedFits = pgTable(
+  "shared_fits",
+  {
+    /** Short random slug, used in the URL. */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** SharedPiece[] from src/domain/share.ts, in wearing order. */
+    pieces: jsonb("pieces").notNull(),
+    /** Backdrop id from src/domain/backdrops.ts. */
+    backdrop: text("backdrop").notNull(),
+    /** FitScore.total at share time. */
+    score: integer("score").notNull(),
+    /** First name shown on the page, if the owner chose to show it. */
+    byline: text("byline"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [index("shared_fits_user_idx").on(table.userId, table.createdAt)],
+);
+
+/** One vote per visitor per shared fit: "wear" or "change". */
+export const fitVotes = pgTable(
+  "fit_votes",
+  {
+    fitId: text("fit_id")
+      .notNull()
+      .references(() => sharedFits.id, { onDelete: "cascade" }),
+    /** Random id from the visitor's cookie. No IP, no account. */
+    voterId: text("voter_id").notNull(),
+    vote: text("vote").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.fitId, table.voterId] })],
+);
+
+/**
+ * Fit of the week: one entry per person per week, pointing at a shared fit. The
+ * theme is not stored, it follows from the week (src/domain/challenge.ts).
+ */
+export const challengeEntries = pgTable(
+  "challenge_entries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    /** ISO week in UTC, e.g. "2026-W52". */
+    week: text("week").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    fitId: text("fit_id")
+      .notNull()
+      .references(() => sharedFits.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("challenge_entries_week_user_idx").on(table.week, table.userId),
+    index("challenge_entries_fit_idx").on(table.fitId),
+  ],
+);
+
+/** One head-to-head: this person preferred `winner` over `loser`. */
+export const challengeVotes = pgTable(
+  "challenge_votes",
+  {
+    week: text("week").notNull(),
+    voterId: text("voter_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    winnerId: uuid("winner_id")
+      .notNull()
+      .references(() => challengeEntries.id, { onDelete: "cascade" }),
+    loserId: uuid("loser_id")
+      .notNull()
+      .references(() => challengeEntries.id, { onDelete: "cascade" }),
+    /** Both entry ids in order, so a pair counts once per person whichever side won. */
+    pair: text("pair").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.voterId, table.pair] }),
+    index("challenge_votes_week_idx").on(table.week),
+    index("challenge_votes_winner_idx").on(table.winnerId),
+    index("challenge_votes_loser_idx").on(table.loserId),
+  ],
+);
+
+/** "This does not belong here." Three separate reports hide an entry. */
+export const challengeReports = pgTable(
+  "challenge_reports",
+  {
+    entryId: uuid("entry_id")
+      .notNull()
+      .references(() => challengeEntries.id, { onDelete: "cascade" }),
+    reporterId: text("reporter_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.entryId, table.reporterId] })],
+);
+
+/** Calls made per scope, kind and UTC day. Scope is a user id, or "*" for everyone. */
+export const usageCounters = pgTable(
+  "usage_counters",
+  {
+    scope: text("scope").notNull(),
+    kind: text("kind").notNull(),
+    /** yyyy-mm-dd, UTC. */
+    day: text("day").notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.scope, table.kind, table.day] })],
 );

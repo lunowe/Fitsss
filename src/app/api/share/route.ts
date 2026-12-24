@@ -29,8 +29,15 @@ function findUrl(...values: (string | null)[]): string | null {
   return null;
 }
 
-function seeOther(request: NextRequest, path: string): Response {
-  return Response.redirect(new URL(path, request.nextUrl.origin), 303);
+/** A multipart body carries boundaries and field headers on top of the file. */
+const MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 64 * 1024;
+
+/**
+ * The Location stays relative: behind a proxy the origin this server sees is
+ * not the one in the person's address bar, but the browser knows its own.
+ */
+function seeOther(path: string): Response {
+  return new Response(null, { status: 303, headers: { location: path } });
 }
 
 function str(form: FormData, key: string): string | null {
@@ -40,13 +47,17 @@ function str(form: FormData, key: string): string | null {
 
 export async function POST(request: NextRequest): Promise<Response> {
   const session = await getSession();
-  if (!session) return seeOther(request, "/login");
+  if (!session) return seeOther("/login");
+
+  // Checked before the body is read. Browsers always send the length of a form.
+  const length = Number(request.headers.get("content-length") ?? NaN);
+  if (!(length <= MAX_BODY_BYTES)) return seeOther("/inspo/new?error=too-large");
 
   let form: FormData;
   try {
     form = await request.formData();
   } catch {
-    return seeOther(request, "/inspo/new?error=invalid");
+    return seeOther("/inspo/new?error=invalid");
   }
 
   const file = form.get("image");
@@ -65,7 +76,8 @@ export async function POST(request: NextRequest): Promise<Response> {
         })();
 
   if (!result.ok) {
-    return seeOther(request, `/inspo/new?error=${encodeURIComponent(result.code)}`);
+    if ("inspoId" in result && result.inspoId) return seeOther(`/inspo/${result.inspoId}`);
+    return seeOther(`/inspo/new?error=${encodeURIComponent(result.code)}`);
   }
-  return seeOther(request, `/inspo/${result.inspo.id}`);
+  return seeOther(`/inspo/${result.inspo.id}`);
 }

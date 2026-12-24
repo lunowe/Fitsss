@@ -1,6 +1,6 @@
 import { fitLabel, getPieceType, variantLabel } from "@/domain/catalog";
 import { getMaterial } from "@/domain/materials";
-import type { Block } from "@/domain/types";
+import type { Block, Category } from "@/domain/types";
 
 /** Catalog label for a block's piece type, e.g. "T-shirt". */
 export function typeLabelOf(block: Pick<Block, "typeId">): string {
@@ -21,37 +21,48 @@ export function materialLabelOf(block: Pick<Block, "material">): string {
   return block.material ? getMaterial(block.material).label : "";
 }
 
-/** "T-shirt · Relaxed" — the tile's first line. */
+/** "Penny loafers", "Relaxed T-shirt": lowercase after the first word, but a T stays a T. */
+function lowerNoun(label: string): string {
+  return /^[A-Z]-/.test(label) ? label : label.toLowerCase();
+}
+
+/** The piece in words: "Relaxed T-shirt", "Penny loafers", "Backpack". */
 export function headlineOf(block: Pick<Block, "typeId" | "fit" | "variant">): string {
-  const variation = variationLabelOf(block);
-  return variation ? `${typeLabelOf(block)} · ${variation}` : typeLabelOf(block);
+  const type = typeLabelOf(block);
+  // "Regular" says nothing a drawing does not.
+  const variation = block.fit === "regular" ? "" : variationLabelOf(block);
+  if (!variation) return type;
+  // Some variants already name the thing: "Dad cap", "Backpack".
+  const named = variation.toLowerCase().includes(type.toLowerCase()) || block.variant === "backpack";
+  return named ? variation : `${variation} ${lowerNoun(type)}`;
 }
 
-/** "White · Cotton" — the tile's second line, next to the swatch dot. */
-export function colorLineOf(block: Pick<Block, "color" | "secondaryColor" | "material">): string {
+/** "White and navy, cotton": the line under the headline. Skips a material the piece's name already says. */
+export function colorLineOf(block: Pick<Block, "typeId" | "variant" | "color" | "secondaryColor" | "material">): string {
   const colors = block.secondaryColor
-    ? `${block.color.name} / ${block.secondaryColor.name}`
+    ? `${block.color.name} and ${block.secondaryColor.name.toLowerCase()}`
     : block.color.name;
-  const material = materialLabelOf(block);
-  return material ? `${colors} · ${material}` : colors;
-}
-
-/** Lowercase haystack a closet search query is matched against. */
-export function searchHaystack(block: Block): string {
-  return [
-    block.label,
-    block.nickname ?? "",
-    block.color.name,
-    block.secondaryColor?.name ?? "",
-    typeLabelOf(block),
-    variationLabelOf(block),
-    materialLabelOf(block),
-  ]
-    .join(" ")
-    .toLowerCase();
+  const material = materialLabelOf(block).toLowerCase();
+  const said = `${colors} ${typeLabelOf(block)} ${variationLabelOf({ variant: block.variant })}`.toLowerCase();
+  return material && !said.includes(material) ? `${colors}, ${material}` : colors;
 }
 
 /** "black leather chelsea boots" → "Black leather chelsea boots". */
 export function sentenceCase(text: string): string {
   return text ? text[0].toUpperCase() + text.slice(1) : text;
 }
+
+export function count(n: number, one: string, many = `${one}s`): string {
+  return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+}
+
+/** Tile shape per category: trousers are tall, shoes are wide. */
+export const TILE_ASPECT: Record<Category, string> = {
+  top: "aspect-[1/1.12]",
+  layer: "aspect-[1/1.12]",
+  outerwear: "aspect-[1/1.24]",
+  bottom: "aspect-[1/1.42]",
+  fullbody: "aspect-[1/1.42]",
+  footwear: "aspect-[1/0.92]",
+  accessory: "aspect-square",
+};

@@ -1,9 +1,9 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { blocks } from "@/db/schema";
+import { blocks, user } from "@/db/schema";
 import { derive, type Block, type BlockInput, validateBlockInput } from "@/domain";
 import { requireUser } from "@/lib/session";
 import { rowToBlock } from "@/server/blocks-queries";
@@ -19,6 +19,21 @@ type UpdateBlockResult =
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+/** Active pieces one closet can hold; archived ones do not count. */
+const MAX_ACTIVE_BLOCKS = 400;
+const MAX_BLOCKS_PER_CALL = 60;
+const CLOSET_FULL = `A closet holds ${MAX_ACTIVE_BLOCKS} pieces. Archive some to make room.`;
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Room left in the closet. Locks the user row, so parallel adds take turns. */
+async function roomLeft(tx: Tx, userId: string): Promise<number> {
+  await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("no key update");
+  const active = await tx.$count(blocks, and(eq(blocks.userId, userId), isNull(blocks.archivedAt)));
+  return MAX_ACTIVE_BLOCKS - active;
+}
+
+/** `null`, not `undefined`: drizzle leaves undefined columns out of an update. */
 function toInsertValues(input: BlockInput, userId: string) {
   const derived = derive(input);
   return {
@@ -26,16 +41,16 @@ function toInsertValues(input: BlockInput, userId: string) {
     typeId: input.typeId,
     category: derived.category,
     color: input.color,
-    secondaryColor: input.secondaryColor,
-    fit: input.fit,
-    variant: input.variant,
-    material: input.material,
+    secondaryColor: input.secondaryColor ?? null,
+    fit: input.fit ?? null,
+    variant: input.variant ?? null,
+    material: input.material ?? null,
     pattern: input.pattern,
-    weight: input.weight,
+    weight: input.weight ?? null,
     effectiveWeight: derived.effectiveWeight,
     quantity: input.quantity,
-    nickname: input.nickname,
-    notes: input.notes,
+    nickname: input.nickname ?? null,
+    notes: input.notes ?? null,
     warmth: derived.warmth,
     formality: derived.formality,
     seasons: derived.seasons,
@@ -46,11 +61,17 @@ function toInsertValues(input: BlockInput, userId: string) {
 export async function createBlocks(inputs: unknown[]): Promise<CreateBlocksResult> {
   const currentUser = await requireUser();
   const failed: CreateBlocksResult["failed"] = [];
-  const valid: BlockInput[] = [];
+  const valid: { index: number; value: BlockInput }[] = [];
+
+  if (!Array.isArray(inputs)) return { created: [], failed };
+  if (inputs.length > MAX_BLOCKS_PER_CALL) {
+    const errors = [`Add up to ${MAX_BLOCKS_PER_CALL} pieces at a time.`];
+    return { created: [], failed: inputs.map((_, index) => ({ index, errors })) };
+  }
 
   inputs.forEach((input, index) => {
     const result = validateBlockInput(input);
-    if (result.ok) valid.push(result.value);
+    if (result.ok) valid.push({ index, value: result.value });
     else failed.push({ index, errors: result.errors });
   });
 
@@ -58,12 +79,17 @@ export async function createBlocks(inputs: unknown[]): Promise<CreateBlocksResul
     return { created: [], failed };
   }
 
-  const rows = await db.transaction((tx) =>
-    tx
+  const rows = await db.transaction(async (tx) => {
+    if ((await roomLeft(tx, currentUser.id)) < valid.length) return null;
+    return tx
       .insert(blocks)
-      .values(valid.map((input) => toInsertValues(input, currentUser.id)))
-      .returning(),
-  );
+      .values(valid.map(({ value }) => toInsertValues(value, currentUser.id)))
+      .returning();
+  });
+  if (!rows) {
+    const full = valid.map(({ index }) => ({ index, errors: [CLOSET_FULL] }));
+    return { created: [], failed: [...failed, ...full].sort((a, b) => a.index - b.index) };
+  }
 
   revalidatePath("/closet");
   return { created: rows.map(rowToBlock), failed };
@@ -114,11 +140,15 @@ export async function archiveBlock(id: string): Promise<{ ok: boolean }> {
 export async function restoreBlock(id: string): Promise<{ ok: boolean }> {
   const currentUser = await requireUser();
   if (!UUID_RE.test(id)) return { ok: false };
-  const [row] = await db
-    .update(blocks)
-    .set({ archivedAt: null, updatedAt: new Date() })
-    .where(and(eq(blocks.id, id), eq(blocks.userId, currentUser.id)))
-    .returning({ id: blocks.id });
+  const row = await db.transaction(async (tx) => {
+    if ((await roomLeft(tx, currentUser.id)) < 1) return undefined;
+    const [restored] = await tx
+      .update(blocks)
+      .set({ archivedAt: null, updatedAt: new Date() })
+      .where(and(eq(blocks.id, id), eq(blocks.userId, currentUser.id)))
+      .returning({ id: blocks.id });
+    return restored;
+  });
 
   if (row) revalidatePath("/closet");
   return { ok: Boolean(row) };

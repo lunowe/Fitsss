@@ -33,6 +33,8 @@ export interface CartLine {
 export interface Draft {
   typeId: string;
   colors: BlockColor[];
+  /** Colour of the stripes, checks or print. Ignored for a solid piece. */
+  secondaryColor?: BlockColor;
   /** Fit ids for garments, variant ids for footwear and accessories. */
   options: string[];
   materials: MaterialId[];
@@ -78,6 +80,9 @@ export function expandDraft(draft: Draft, usesFit: boolean): CartInput[] {
         const input: CartInput = { typeId: draft.typeId, color, pattern: draft.pattern };
         if (usesFit) input.fit = option;
         else input.variant = option;
+        // White stripes on white are no stripes: that piece keeps its automatic second colour.
+        const second = draft.pattern === "solid" ? undefined : draft.secondaryColor;
+        if (second && colorKey(second) !== colorKey(color)) input.secondaryColor = second;
         if (material) input.material = material;
         if (draft.weight) input.weight = draft.weight;
         if (draft.nickname) input.nickname = draft.nickname;

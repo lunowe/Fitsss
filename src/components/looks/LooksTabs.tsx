@@ -6,43 +6,44 @@ import { Plus } from "lucide-react";
 
 import { LargeTitleHeader, SegmentedControl } from "@/components/shell";
 
-type Tab = "saved" | "inspo";
+export type LooksTab = "saved" | "log" | "inspo";
 
 const OPTIONS = [
   { value: "saved" as const, label: "Saved" },
+  { value: "log" as const, label: "Log" },
   { value: "inspo" as const, label: "Inspo" },
 ];
 
 /**
- * Looks has two shelves: the outfits you kept, and the pictures you brought.
- * Both halves are rendered on the server and handed in, so switching costs
- * nothing.
+ * Looks has three shelves: the fits you kept, the ones you wore, and the
+ * pictures you brought. All three arrive rendered, so switching costs nothing;
+ * the address follows along so Back returns to the same shelf.
  */
 export function LooksTabs({
-  savedCount,
-  inspoCount,
+  initialTab,
+  subtitles,
   saved,
+  log,
   inspo,
 }: {
-  savedCount: number;
-  inspoCount: number;
+  initialTab: LooksTab;
+  subtitles: Record<LooksTab, string>;
   saved: ReactNode;
+  log: ReactNode;
   inspo: ReactNode;
 }) {
-  const [tab, setTab] = useState<Tab>("saved");
+  const [tab, setTab] = useState(initialTab);
 
-  const subtitle =
-    tab === "saved"
-      ? savedCount === 0
-        ? "Nothing saved yet"
-        : `${savedCount} saved`
-      : `${inspoCount} ${inspoCount === 1 ? "picture" : "pictures"}`;
+  function change(next: LooksTab) {
+    setTab(next);
+    window.history.replaceState(null, "", next === "saved" ? "/looks" : `/looks?tab=${next}`);
+  }
 
   return (
     <>
       <LargeTitleHeader
         title="Looks"
-        subtitle={subtitle}
+        subtitle={subtitles[tab]}
         trailing={
           tab === "inspo" ? (
             <Link
@@ -56,11 +57,11 @@ export function LooksTabs({
         }
       >
         <div className="px-4 pb-2 pt-1">
-          <SegmentedControl value={tab} onValueChange={setTab} options={OPTIONS} label="Looks or inspo" />
+          <SegmentedControl value={tab} onValueChange={change} options={OPTIONS} label="Saved, log or inspo" />
         </div>
       </LargeTitleHeader>
 
-      {tab === "saved" ? saved : inspo}
+      {{ saved, log, inspo }[tab]}
     </>
   );
 }

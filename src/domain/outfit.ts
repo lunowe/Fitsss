@@ -52,10 +52,24 @@ export interface WeatherSnapshot {
   /** 0..100 */
   precipitationChance?: number;
   condition: WeatherCondition;
-  /** Where the numbers came from. */
-  source: "forecast" | "manual";
+  /** Where the numbers came from. "season" is a guess from the month, until we know better. */
+  source: "forecast" | "manual" | "season";
   /** Human place name when from a forecast, e.g. "Leipzig". */
   place?: string;
+}
+
+/** Typical daytime highs in a temperate northern city, January to December. */
+const SEASON_TEMPS = [4, 6, 11, 15, 20, 23, 25, 25, 20, 15, 9, 5] as const;
+const SOUTHERN_ZONES =
+  /^(Australia|Antarctica)\/|^Pacific\/(Auckland|Fiji)|^Africa\/(Johannesburg|Maputo|Harare|Windhoek|Gaborone)|^America\/(Sao_Paulo|Argentina|Buenos_Aires|Santiago|Montevideo|Asuncion)/;
+
+/**
+ * A stand-in for the forecast, so nobody has to answer a permission prompt
+ * before seeing an outfit. The UI says it is a guess and offers to correct it.
+ */
+export function seasonalWeather(now: Date, timeZone = "UTC"): WeatherSnapshot {
+  const month = (now.getUTCMonth() + (SOUTHERN_ZONES.test(timeZone) ? 6 : 0)) % 12;
+  return { tempC: SEASON_TEMPS[month], condition: "cloudy", source: "season" };
 }
 
 /** Warmth band [min, max] (1..5) that fits a given apparent temperature. */
@@ -71,6 +85,9 @@ export function warmthBandForTemp(tempC: number): [number, number] {
 export function effectiveTemp(w: WeatherSnapshot): number {
   return w.feelsLikeC ?? w.tempC;
 }
+
+/** Lowest apparent temperature at which a bare-leg piece makes sense. */
+const BARE_LEG_MIN_TEMP: Record<string, number> = { shorts: 19, "denim-shorts": 19, skirt: 12, dress: 10 };
 
 /**
  * Hard filter of the closet for a weather snapshot. Runs before any LLM call,
@@ -88,7 +105,7 @@ export function filterClosetForWeather(blocks: Block[], weather: WeatherSnapshot
   const wet = weather.condition === "rain" || weather.condition === "storm" || (weather.precipitationChance ?? 0) >= 50;
   const notes: string[] = [];
 
-  const outerwear: "required" | "optional" | "none" = t < 12 ? "required" : t < 20 ? "optional" : "none";
+  let outerwear: "required" | "optional" | "none" = t < 12 ? "required" : t < 20 ? "optional" : "none";
   const layer: "suggested" | "optional" | "none" = t < 16 ? "suggested" : t < 23 ? "optional" : "none";
 
   const wearable = blocks.filter((b) => {
@@ -105,9 +122,10 @@ export function filterClosetForWeather(blocks: Block[], weather: WeatherSnapshot
         // Heavy tops (thick long sleeves) only when it is genuinely cool.
         return b.warmth <= Math.max(2, bandMax + 1);
       case "bottom":
-        // Shorts and skirts only when warm.
-        if (b.warmth <= 1 && t < 19) return false;
-        return true;
+        // By type, not by warmth: heavy fleece shorts are still shorts.
+        if (BARE_LEG_MIN_TEMP[b.typeId] !== undefined && t < BARE_LEG_MIN_TEMP[b.typeId]) return false;
+        // Jeans stay in play on a hot day, heavy wool trousers do not.
+        return b.warmth <= Math.max(3, bandMax + 1);
       case "footwear":
         if (b.typeId === "sandals" && (t < 22 || wet)) return false;
         if (b.typeId === "boots" && t >= 22) return false;
@@ -118,12 +136,18 @@ export function filterClosetForWeather(blocks: Block[], weather: WeatherSnapshot
         if (b.typeId === "sunglasses" && (wet || weather.condition === "cloudy")) return false;
         return true;
       case "fullbody":
+        if (BARE_LEG_MIN_TEMP[b.typeId] !== undefined && t < BARE_LEG_MIN_TEMP[b.typeId]) return false;
         return b.warmth <= bandMax + 1;
       default:
         return true;
     }
   });
 
+  // Asking for a coat nobody owns only produces invalid outfits.
+  if (outerwear === "required" && !wearable.some((b) => b.category === "outerwear")) {
+    outerwear = "none";
+    notes.push("It is cold but there is no suitable coat in the closet: lean on layers.");
+  }
   if (wet) notes.push("Rain is likely: prefer closed shoes and a jacket that handles water.");
   if (weather.condition === "wind") notes.push("It is windy: a wind-blocking outer layer helps.");
   if (weather.lowC !== undefined && weather.lowC < t - 8) notes.push("Big swing between day and evening: suggest a layer that can come off.");
@@ -136,6 +160,9 @@ export function filterClosetForWeather(blocks: Block[], weather: WeatherSnapshot
 
 export const OUTFIT_SLOTS = ["top", "layer", "outerwear", "bottom", "fullbody", "footwear"] as const;
 export type OutfitSlot = (typeof OUTFIT_SLOTS)[number];
+
+/** More than two and an outfit turns into a list. */
+export const MAX_ACCESSORIES = 2;
 
 /** Which block category fills a slot. Accessories are a list, handled separately. */
 export const SLOT_CATEGORY: Record<OutfitSlot, Category> = {
@@ -202,7 +229,7 @@ export function outfitBlockIds(slots: OutfitSlots): string[] {
     const id = slots[s];
     if (id) ids.push(id);
   }
-  ids.push(...slots.accessories);
+  ids.push(...(slots.accessories ?? []));
   return ids;
 }
 
@@ -247,7 +274,9 @@ export function validateOutfit(
   for (const id of acc) {
     if (typeof id !== "string") continue;
     const b = candidates.get(id);
-    if (b && b.category === "accessory" && !slots.accessories.includes(id)) slots.accessories.push(id);
+    if (b && b.category === "accessory" && !slots.accessories.includes(id) && slots.accessories.length < MAX_ACCESSORIES) {
+      slots.accessories.push(id);
+    }
   }
 
   if (!slots.footwear) errors.push("footwear is required");

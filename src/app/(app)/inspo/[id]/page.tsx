@@ -34,19 +34,19 @@ export default async function InspoDetailPage({ params }: Props) {
       <LargeTitleHeader
         title={inspoName(inspo.analysis)}
         subtitle={inspo.analysis?.summary}
-        leading={<BackButton href="/inspo" label="Inspo" />}
+        leading={<BackButton href="/looks?tab=inspo" label="Inspo" />}
       />
 
-      <div className="space-y-6 pt-2">
+      <div className="space-y-8 pt-2">
         <div className="px-4">
-          <div className="rounded-xl bg-card p-2">
-            {/* eslint-disable-next-line @next/next/no-img-element -- served by an authenticated route, not the image optimizer */}
-            <img
-              src={inspo.imageUrl}
-              alt={inspo.analysis?.summary ?? "Inspiration picture"}
-              className="mx-auto max-h-[60vh] w-full rounded-[10px] bg-card-2 object-contain"
-            />
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element -- served by an authenticated route, not the image optimizer */}
+          <img
+            src={inspo.imageUrl}
+            width={inspo.width}
+            height={inspo.height}
+            alt={inspo.analysis?.summary ?? "Inspiration picture"}
+            className="mx-auto h-auto max-h-[62vh] w-auto max-w-full rounded-3xl bg-fill"
+          />
         </div>
 
         {inspo.analysis === null ? (

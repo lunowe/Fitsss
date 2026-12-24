@@ -2,9 +2,9 @@ import "server-only";
 
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { blocks, inspos, styles } from "@/db/schema";
+import { blocks, inspos, styles, user } from "@/db/schema";
 import type { Block, Inspo, InspoAnalysis, InspoMatch } from "@/domain";
 import {
   buildInspoSystem,
@@ -28,6 +28,7 @@ import {
   listInsposForStyleAndUser,
   rowToInspo,
 } from "@/server/inspo-queries";
+import { consumeQuota } from "@/server/usage";
 
 /**
  * Inspiration pictures: ingest, vision analysis, closet matching.
@@ -37,8 +38,19 @@ import {
  * without a browser, and the thin actions in inspo.ts only resolve the session.
  */
 
-export type InspoErrorCode = "invalid" | "fetch" | "not-configured" | "llm" | "too-large" | "not-found";
-export type InspoError = { ok: false; error: string; code: InspoErrorCode };
+export type InspoErrorCode =
+  | "invalid"
+  | "fetch"
+  | "not-configured"
+  | "llm"
+  | "too-large"
+  | "not-found"
+  /** The day's picture reads are used up. */
+  | "quota"
+  /** No room for another picture. */
+  | "limit";
+/** `inspoId` is set when the picture was stored and only reading it failed. */
+export type InspoError = { ok: false; error: string; code: InspoErrorCode; inspoId?: string };
 export type InspoResult = { ok: true; inspo: Inspo } | InspoError;
 
 /** Uploads are resized on the client; anything past this is a bug or an attack. */
@@ -46,6 +58,8 @@ export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 /** Reference looks pulled into a style's prompt. */
 export const MAX_STYLE_REFERENCES = 4;
 export const MAX_NOTE_LENGTH = 500;
+/** Each picture is a few hundred kilobytes in the database. */
+export const MAX_INSPOS = 100;
 
 const MAX_TOKENS = 3000;
 
@@ -57,17 +71,17 @@ function describeLlmError(error: unknown): InspoError {
   if (error instanceof Anthropic.AuthenticationError) {
     return fail(
       "not-configured",
-      "Could not sign in to the Claude API. Check that ANTHROPIC_API_KEY is set and valid.",
+      "This is unavailable right now. Try again later.",
     );
   }
   if (error instanceof Anthropic.RateLimitError) {
     return fail("llm", "Rate limited right now. Try again in a moment.");
   }
   if (error instanceof Anthropic.APIConnectionError) {
-    return fail("llm", "Could not reach the Claude API. Check your connection and try again.");
+    return fail("llm", "This is unavailable right now. Try again in a moment.");
   }
   if (error instanceof Anthropic.APIError) {
-    return fail("llm", `The Claude API returned an error (${error.status ?? "unknown"}).`);
+    return fail("llm", "Something went wrong on our side. Try again in a moment.");
   }
   return fail("llm", "Reading the picture did not work. Try again.");
 }
@@ -84,22 +98,35 @@ async function loadActiveBlocks(userId: string): Promise<Block[]> {
 /* Create                                                              */
 /* ------------------------------------------------------------------ */
 
+const FULL = fail("limit", `You can keep ${MAX_INSPOS} pictures. Delete one to make room.`);
+
+async function countInspos(userId: string): Promise<number> {
+  return db.$count(inspos, eq(inspos.userId, userId));
+}
+
+/** Null when there is no room left. */
 async function insertInspo(
   userId: string,
   input: { bytes: Buffer; mime: ImageMime; width: number; height: number; sourceUrl: string | null },
-): Promise<Inspo> {
-  const [row] = await db
-    .insert(inspos)
-    .values({
-      userId,
-      sourceUrl: input.sourceUrl,
-      image: input.bytes,
-      mime: input.mime,
-      width: input.width,
-      height: input.height,
-    })
-    .returning(inspoColumns);
-  return rowToInspo(row);
+): Promise<string | null> {
+  return db.transaction(async (tx) => {
+    // Locks the user row, so parallel uploads are counted one after the other.
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("no key update");
+    if ((await tx.$count(inspos, eq(inspos.userId, userId))) >= MAX_INSPOS) return null;
+
+    const [row] = await tx
+      .insert(inspos)
+      .values({
+        userId,
+        sourceUrl: input.sourceUrl,
+        image: input.bytes,
+        mime: input.mime,
+        width: input.width,
+        height: input.height,
+      })
+      .returning({ id: inspos.id });
+    return row.id;
+  });
 }
 
 /**
@@ -108,13 +135,14 @@ async function insertInspo(
  * successful import comes back ready to look at.
  */
 export async function createInspoFromUrlForUser(userId: string, url: string): Promise<InspoResult> {
+  if ((await countInspos(userId)) >= MAX_INSPOS) return FULL;
   const resolved = await resolveImageUrl(url);
   if (!resolved.ok) return fail(resolved.code, resolved.error);
 
   const { bytes, mime, width, height, imageUrl } = resolved.image;
   const sourceUrl = url.trim().slice(0, 2048) || imageUrl;
-  const created = await insertInspo(userId, { bytes, mime, width, height, sourceUrl });
-  return analyzeInspoForUser(userId, created.id);
+  const id = await insertInspo(userId, { bytes, mime, width, height, sourceUrl });
+  return id ? analyzeInspoForUser(userId, id) : FULL;
 }
 
 /**
@@ -137,14 +165,14 @@ export async function createInspoFromImageForUser(
   if (!info) return fail("invalid", "That picture could not be read.");
 
   const sourceUrl = input.sourceUrl?.trim().slice(0, 2048) || null;
-  const created = await insertInspo(userId, {
+  const id = await insertInspo(userId, {
     bytes,
     mime: info.mime,
     width: info.width,
     height: info.height,
     sourceUrl,
   });
-  return analyzeInspoForUser(userId, created.id);
+  return id ? analyzeInspoForUser(userId, id) : FULL;
 }
 
 /* ------------------------------------------------------------------ */
@@ -155,22 +183,62 @@ export async function createInspoFromImageForUser(
  * Looks at the picture and matches what it sees against the closet. Safe to
  * re-run: the newest analysis and match replace whatever was stored, which is
  * what makes "re-analyse" a sensible button after the closet has grown.
+ *
+ * A failure is stored on the row, so the page can say what went wrong without
+ * paying to find out again. `auto` marks a run nobody asked for: it only goes
+ * ahead when the picture has never been tried.
  */
-export async function analyzeInspoForUser(userId: string, id: string): Promise<InspoResult> {
+export async function analyzeInspoForUser(
+  userId: string,
+  id: string,
+  { auto = false }: { auto?: boolean } = {},
+): Promise<InspoResult> {
   if (!isInspoId(id)) return fail("not-found", "That picture is gone.");
+  const mine = and(eq(inspos.id, id), eq(inspos.userId, userId));
 
+  // Counted before the attempt: two tabs opening the same page run it once.
   const [row] = await db
-    .select({ id: inspos.id, image: inspos.image, mime: inspos.mime })
+    .update(inspos)
+    .set({ analysisAttempts: sql`${inspos.analysisAttempts} + 1`, analysisError: null })
+    .where(auto ? and(mine, eq(inspos.analysisAttempts, 0), isNull(inspos.analysis)) : mine)
+    .returning({ image: inspos.image });
+  if (!row) return auto ? lastAttempt(userId, id) : fail("not-found", "That picture is gone.");
+
+  let result: InspoResult;
+  try {
+    result = await readPicture(userId, id, row.image);
+  } catch (error) {
+    console.warn("[inspo] analysis failed:", error);
+    result = fail("llm", "Reading the picture did not work. Try again.");
+  }
+  if (result.ok) return result;
+
+  await db.update(inspos).set({ analysisError: result.error, updatedAt: new Date() }).where(mine);
+  return { ...result, inspoId: id };
+}
+
+/** What an automatic run reports when the picture has already been tried. */
+async function lastAttempt(userId: string, id: string): Promise<InspoResult> {
+  const [row] = await db
+    .select({ ...inspoColumns, analysisError: inspos.analysisError })
     .from(inspos)
     .where(and(eq(inspos.id, id), eq(inspos.userId, userId)))
     .limit(1);
   if (!row) return fail("not-found", "That picture is gone.");
+  if (row.analysis) return { ok: true, inspo: rowToInspo(row) };
+  return {
+    ...fail("llm", row.analysisError ?? "This picture has not been read yet. Try again in a moment."),
+    inspoId: id,
+  };
+}
+
+async function readPicture(userId: string, id: string, image: Buffer): Promise<InspoResult> {
 
   const mock = process.env.LLM_MOCK === "1";
   if (!mock && !isLlmConfigured()) {
     return fail(
       "not-configured",
-      "No Claude API key yet. Add ANTHROPIC_API_KEY to .env.local to read pictures.",
+      "Reading pictures is unavailable right now.",
     );
   }
 
@@ -180,8 +248,11 @@ export async function analyzeInspoForUser(userId: string, id: string): Promise<I
   if (mock) {
     analysis = buildMockAnalysis(owned);
   } else {
-    const info = readImageInfo(row.image);
+    const info = readImageInfo(image);
     if (!info) return fail("invalid", "That picture could not be read.");
+
+    const quota = await consumeQuota(userId, "vision");
+    if (!quota.ok) return fail("quota", quota.error);
 
     let message;
     try {
@@ -197,7 +268,7 @@ export async function analyzeInspoForUser(userId: string, id: string): Promise<I
         messages: [
           {
             role: "user",
-            content: buildInspoUserContent(info.mime, row.image.toString("base64")),
+            content: buildInspoUserContent(info.mime, image.toString("base64")),
           },
         ],
       });

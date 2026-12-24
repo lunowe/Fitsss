@@ -1,7 +1,7 @@
 import { getOccasion, type WeatherSnapshot } from "@/domain";
 
 /**
- * The quiet second line under an outfit: "Everyday · Clean minimal · 21°".
+ * The quiet second line under an outfit: "Everyday, Clean minimal, 21°".
  * Missing parts are simply left out.
  */
 export function outfitMeta({
@@ -18,5 +18,5 @@ export function outfitMeta({
   if (label) parts.push(label);
   if (styleName) parts.push(styleName);
   if (weather) parts.push(`${Math.round(weather.tempC)}°`);
-  return parts.join(" · ");
+  return parts.join(", ");
 }

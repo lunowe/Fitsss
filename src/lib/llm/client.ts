@@ -8,12 +8,12 @@ import Anthropic from "@anthropic-ai/sdk";
  * proxy or gateway is in front of the API. Nothing is hard-coded here.
  */
 
-export const DEFAULT_LLM_MODEL = "claude-opus-5";
+export const DEFAULT_LLM_MODEL = "claude-sonnet-5-6";
 
 export const LLM_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type LlmEffort = (typeof LLM_EFFORTS)[number];
 
-export const DEFAULT_LLM_EFFORT: LlmEffort = "medium";
+export const DEFAULT_LLM_EFFORT: LlmEffort = "low";
 
 /** True when the SDK will find a credential. The UI uses this to explain itself instead of 500ing. */
 export function isLlmConfigured(): boolean {

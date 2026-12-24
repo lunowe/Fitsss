@@ -1,54 +1,51 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import type { ReactNode } from "react";
 
 import { BlockActions } from "@/components/closet/BlockActions";
-import { BlockThumb } from "@/components/closet/BlockTile";
-import {
-  materialLabelOf,
-  sentenceCase,
-  typeLabelOf,
-  variationLabelOf,
-} from "@/components/closet/labels";
-import {
-  BackButton,
-  InsetGroup,
-  LargeTitleHeader,
-  Row,
-  Screen,
-  SectionHeader,
-  SwatchDot,
-} from "@/components/shell";
-import { PATTERN_LABELS, WEIGHT_LABELS, getPieceType, isGarment } from "@/domain";
-import { getBlock } from "@/server/blocks-queries";
+import { GroupTitle } from "@/components/closet/GroupTitle";
+import { PaperStage } from "@/components/closet/PaperStage";
+import { count, headlineOf, materialLabelOf, sentenceCase, variationLabelOf } from "@/components/closet/labels";
+import { InsetGroup, Screen, SwatchDot } from "@/components/shell";
+import { PATTERN_LABELS, WEIGHT_LABELS, countFits, getPieceType, isGarment } from "@/domain";
 import { cn } from "@/lib/utils";
+import { getBlock, listBlocks } from "@/server/blocks-queries";
 
 type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   const block = await getBlock(id);
-  return { title: block ? typeLabelOf(block) : "Piece" };
+  return { title: block ? headlineOf(block) : "Piece" };
 }
 
 /** Five dots, `value` of them filled. Used for warmth and formality. */
 function Dots({ value, label }: { value: number; label: string }) {
   return (
-    <span className="inline-flex items-center gap-1" role="img" aria-label={`${label} ${value} of 5`}>
+    <span className="inline-flex items-center gap-1.5 align-middle" role="img" aria-label={`${label} ${value} of 5`}>
       {[1, 2, 3, 4, 5].map((step) => (
-        <span
-          key={step}
-          aria-hidden
-          className={cn("size-1.5 rounded-full", step <= value ? "bg-label" : "bg-label-3")}
-        />
+        <span key={step} aria-hidden className={cn("size-2 rounded-full", step <= value ? "bg-label" : "bg-fill-2")} />
       ))}
     </span>
+  );
+}
+
+/** Name on the left, value on the right. Long values wrap instead of being cut. */
+function Detail({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="pl-4">
+      <div className="flex min-h-11 items-center justify-between gap-4 py-2.5 pr-4">
+        <dt className="shrink-0 text-body">{name}</dt>
+        <dd className="text-right text-body text-label-2">{children}</dd>
+      </div>
+    </div>
   );
 }
 
 function ColorValue({ name, hex }: { name: string; hex: string }) {
   return (
     <span className="inline-flex items-center gap-2">
-      <SwatchDot hex={hex} size={12} className="ring-1 ring-inset ring-separator" />
+      <SwatchDot hex={hex} size={14} className="ring-1 ring-inset ring-separator" />
       {name}
     </span>
   );
@@ -56,65 +53,71 @@ function ColorValue({ name, hex }: { name: string; hex: string }) {
 
 export default async function BlockDetailPage({ params }: Props) {
   const { id } = await params;
-  const block = await getBlock(id);
+  const [block, closet] = await Promise.all([getBlock(id), listBlocks()]);
   if (!block) notFound();
 
   const type = getPieceType(block.typeId);
   if (!type) notFound();
 
-  const garment = isGarment(type);
   const material = materialLabelOf(block);
   const variation = variationLabelOf(block);
-  const seasons = block.seasons.map((season) => season[0].toUpperCase() + season.slice(1)).join(", ");
+  const seasons = sentenceCase(block.seasons.join(", "));
+  const all = countFits(closet);
+  // The fits that would be gone without it.
+  const inFits = block.archivedAt ? 0 : all - countFits(closet.filter((b) => b.id !== block.id));
 
   return (
-    <Screen>
-      <LargeTitleHeader
-        leading={<BackButton href="/closet" label="Closet" />}
-        title={type.label}
-        subtitle={sentenceCase(block.label)}
+    <Screen hasBottomBar>
+      <PaperStage
+        className="h-[clamp(300px,58dvh,560px)]"
+        pieces={[block]}
+        paperKey={block.id}
+        back={{ href: "/closet", label: "Closet" }}
+        caption={
+          <>
+            <h1 className="text-title-1">{block.nickname ?? headlineOf(block)}</h1>
+            <p className="mt-1 text-subhead">
+              {inFits > 0 ? `In ${inFits.toLocaleString("en-US")} of your ${count(all, "fit")}` : sentenceCase(block.label)}
+            </p>
+          </>
+        }
       />
 
-      <div className="space-y-6 pt-2">
-        <div className="mx-4 rounded-xl bg-card p-3">
-          <BlockThumb block={block} size={168} className="aspect-[3/2]" />
-        </div>
+      <div className="space-y-6 pt-5">
+        <InsetGroup className="mx-4">
+          {block.nickname ? <Detail name="Piece">{headlineOf(block)}</Detail> : null}
+          <Detail name="Color">
+            <ColorValue name={block.color.name} hex={block.color.hex} />
+          </Detail>
+          {block.secondaryColor ? (
+            <Detail name="Second color">
+              <ColorValue name={block.secondaryColor.name} hex={block.secondaryColor.hex} />
+            </Detail>
+          ) : null}
+          {variation ? <Detail name={isGarment(type) ? "Fit" : "Style"}>{variation}</Detail> : null}
+          {block.pattern === "solid" ? null : <Detail name="Pattern">{PATTERN_LABELS[block.pattern]}</Detail>}
+          {material ? <Detail name="Material">{material}</Detail> : null}
+          {isGarment(type) ? <Detail name="Weight">{WEIGHT_LABELS[block.effectiveWeight]}</Detail> : null}
+          {block.quantity > 1 ? <Detail name="You own">{block.quantity}</Detail> : null}
+        </InsetGroup>
 
         <div>
-          <SectionHeader>Details</SectionHeader>
+          <GroupTitle>When to wear it</GroupTitle>
           <InsetGroup className="mx-4">
-            <Row title="Type" trailing={type.label} />
-            <Row title="Color" trailing={<ColorValue name={block.color.name} hex={block.color.hex} />} />
-            {block.secondaryColor ? (
-              <Row
-                title="Second color"
-                trailing={
-                  <ColorValue name={block.secondaryColor.name} hex={block.secondaryColor.hex} />
-                }
-              />
-            ) : null}
-            <Row title={garment ? "Fit" : "Style"} trailing={variation || "—"} />
-            <Row title="Material" trailing={material || "—"} />
-            <Row title="Pattern" trailing={PATTERN_LABELS[block.pattern]} />
-            <Row title="Weight" trailing={WEIGHT_LABELS[block.effectiveWeight]} />
-            <Row title="Warmth" trailing={<Dots value={block.warmth} label="Warmth" />} />
-            <Row title="Formality" trailing={<Dots value={block.formality} label="Formality" />} />
-            <Row title="Seasons" trailing={seasons} />
-            <Row title="Quantity" trailing={<span className="tabular-nums">{block.quantity}</span>} />
+            <Detail name="Warmth">
+              <Dots value={block.warmth} label="Warmth" />
+            </Detail>
+            <Detail name="Dressiness">
+              <Dots value={block.formality} label="Dressiness" />
+            </Detail>
+            <Detail name="Seasons">{block.seasons.length === 4 ? "All year" : seasons}</Detail>
           </InsetGroup>
         </div>
 
-        {block.nickname || block.notes ? (
+        {block.notes ? (
           <div>
-            <SectionHeader>Notes</SectionHeader>
-            <InsetGroup className="mx-4">
-              {block.nickname ? <Row title="Nickname" trailing={block.nickname} /> : null}
-              {block.notes ? (
-                <div>
-                  <div className="px-4 py-3 text-subhead text-label-2">{block.notes}</div>
-                </div>
-              ) : null}
-            </InsetGroup>
+            <GroupTitle>Notes</GroupTitle>
+            <p className="mx-4 whitespace-pre-line rounded-xl bg-card px-4 py-3 text-body [overflow-wrap:anywhere]">{block.notes}</p>
           </div>
         ) : null}
 

@@ -1,5 +1,5 @@
 import { getPieceType, isGarment } from "./catalog";
-import { normalizeHex } from "./colors";
+import { getPaletteColor, normalizeHex, paletteToBlockColor } from "./colors";
 import { isMaterialId } from "./materials";
 import {
   COLOR_FAMILIES,
@@ -30,9 +30,10 @@ function validateColor(raw: unknown, field: string, errors: string[]): BlockColo
     errors.push(`${field}.family: invalid`);
   }
   if (!hex || !name) return undefined;
-  const out: BlockColor = { name, hex, family: family as BlockColor["family"] };
-  if (typeof c.paletteId === "string") out.paletteId = c.paletteId;
-  return out;
+  // A palette color is taken from the palette, never from the client's copy of it.
+  const known = typeof c.paletteId === "string" ? getPaletteColor(c.paletteId) : undefined;
+  if (known?.hex === hex) return paletteToBlockColor(known.id);
+  return { name, hex, family: family as BlockColor["family"] };
 }
 
 /**

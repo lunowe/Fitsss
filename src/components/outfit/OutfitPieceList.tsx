@@ -1,6 +1,6 @@
 import { sentenceCase } from "@/components/closet/labels";
 import { InsetGroup, Row } from "@/components/shell";
-import { Silhouette } from "@/components/silhouettes";
+import { Silhouette, silhouetteOf } from "@/components/silhouettes";
 import { CATEGORY_LABELS, outfitBlockIds, type Block, type OutfitSlots } from "@/domain";
 
 /** Every piece in an outfit, in wearing order, each linking to its closet page. */
@@ -28,10 +28,7 @@ export function OutfitPieceList({
           href={`/closet/${block.id}`}
           leading={
             <Silhouette
-              typeId={block.typeId}
-      variant={block.variant}
-              color={block.color.hex}
-              secondaryColor={block.secondaryColor?.hex}
+              {...silhouetteOf(block)}
               size={36}
             />
           }

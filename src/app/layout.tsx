@@ -1,14 +1,29 @@
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import { Toaster } from "@/components/ui/sonner";
 import { themeNoFlashScript } from "@/lib/theme";
 import "./globals.css";
 
+/** Anybody (OFL), variable in width and weight. Self-hosted so builds stay offline. */
+const anybody = localFont({
+  src: "./fonts/Anybody.woff2",
+  variable: "--font-anybody",
+  weight: "100 900",
+  display: "swap",
+  declarations: [{ prop: "font-stretch", value: "50% 150%" }],
+});
+
+const DESCRIPTION = "Put your closet in your pocket, shuffle it, and see what to wear today. No photos needed.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3100"),
   title: {
-    default: "Fitsss",
-    template: "%s · Fitsss",
+    default: "Fitsss: shuffle your closet",
+    template: "%s | Fitsss",
   },
-  description: "Your wardrobe as blocks: what you own, and what to wear from it.",
+  description: DESCRIPTION,
+  openGraph: { type: "website", siteName: "Fitsss", title: "Fitsss: shuffle your closet", description: DESCRIPTION },
+  twitter: { card: "summary_large_image" },
   applicationName: "Fitsss",
   appleWebApp: {
     capable: true,
@@ -30,7 +45,6 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f2f2f7" },
@@ -40,18 +54,14 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className="h-full antialiased" suppressHydrationWarning>
+    <html lang="en" className={`${anybody.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         {/* Applies the stored theme preference before first paint. */}
         <script dangerouslySetInnerHTML={{ __html: themeNoFlashScript }} />
       </head>
       <body className="flex min-h-full flex-col">
         {children}
-        <Toaster
-          position="bottom-center"
-          offset={{ bottom: "calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px)" }}
-          mobileOffset={{ bottom: "calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 12px)" }}
-        />
+        <Toaster />
       </body>
     </html>
   );

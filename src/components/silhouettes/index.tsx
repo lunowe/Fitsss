@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useId, type CSSProperties } from "react";
 
 import { getPieceType } from "@/domain/catalog";
 import { SILHOUETTE_IDS, type SilhouetteId } from "@/domain/types";
@@ -6,155 +6,110 @@ import { SILHOUETTE_IDS, type SilhouetteId } from "@/domain/types";
 import { ART } from "./art";
 import { GLYPHS, type Glyph } from "./glyphs";
 import { ART_FOR_TYPE, artForType } from "./mapping";
+import { garmentArt, garmentInk, motifOverlay, outlineBody, patternDef } from "./render";
 
 export { ART, ART_FOR_TYPE, artForType, GLYPHS, SILHOUETTE_IDS };
+export { garmentAspect, garmentSvg, type GarmentLook } from "./render";
 export type { Glyph, SilhouetteId };
-
-/** Fallback used when a type id is unknown or has no glyph yet. */
-const FALLBACK: SilhouetteId = "tee";
 
 /** The glyph a catalog piece type renders with. */
 export function silhouetteForType(typeId: string): SilhouetteId {
   const icon = getPieceType(typeId)?.icon;
-  return icon && icon in GLYPHS ? icon : FALLBACK;
+  return icon && icon in GLYPHS ? icon : "tee";
 }
 
-/** Seam lines (creases, zips, baffles, laces) are open paths: outline only. */
-const isSeam = (d: string) => !d.trimEnd().endsWith("Z");
-
-interface CommonProps {
+export interface SilhouetteProps {
+  typeId: string;
+  variant?: string | null;
+  /** Stretches the drawing: an oversized tee is visibly wider than a fitted one. */
+  fit?: string | null;
+  /** Drawn onto the garment: stripes, checks, a chest graphic. */
+  pattern?: string | null;
   /** Garment color. A hex string, or any CSS color including a var(). */
   color: string;
-  /** Optional second color for collars, cuffs, soles, hood interiors. */
-  secondaryColor?: string;
+  /** Optional second color for collars, cuffs, soles and pattern motifs. */
+  secondaryColor?: string | null;
   size?: number | string;
+  /** Set both to size by box instead of by a square. */
+  width?: number | string;
+  height?: number | string;
+  /** Adds a white die-cut edge, in art units. Used on backdrops. */
+  sticker?: number;
   className?: string;
   /** When given, the drawing is exposed to assistive tech with this label. */
   title?: string;
 }
 
-export type SilhouetteProps = CommonProps &
-  (
-    | { id: SilhouetteId; typeId?: string; variant?: string }
-    | { id?: SilhouetteId; typeId: string; variant?: string }
-  );
-
-/** Perceived lightness of a hex colour, or null if the colour is not a hex. */
-function lightnessOf(color: string): number | null {
-  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
-  if (!match) return null;
-  const hex =
-    match[1].length === 3
-      ? match[1]
-          .split("")
-          .map((c) => c + c)
-          .join("")
-      : match[1];
-  const [r, g, b] = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-}
+const escapeText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
- * Outlines have to contrast with the *garment*, not with the theme: a white
- * piece needs dark lines on a white card and on a dark one alike, and a black
- * piece needs light lines in both. So the ink comes from the piece's own
- * lightness, and only falls back to the label colour when the caller passes
- * something we cannot measure (a CSS variable, in the add flow).
- */
-const LABEL_INK = "color-mix(in srgb, var(--color-label, currentColor) 70%, transparent)";
-
-function inkFor(lightness: number | null): string {
-  if (lightness === null) return LABEL_INK;
-  return lightness > 0.45 ? "rgb(0 0 0 / 0.62)" : "rgb(255 255 255 / 0.72)";
-}
-
-/** Collars, soles and cuffs when the piece has no second colour of its own. */
-function shadeOf(color: string, lightness: number | null): string {
-  const towards = lightness !== null && lightness <= 0.45 ? "#fff" : "#000";
-  return `color-mix(in srgb, ${color} 82%, ${towards})`;
-}
-
-/**
- * A tinted garment drawing. Prefer passing `typeId` (plus `variant` when the
- * piece has one): that picks the technical-flat illustration for the type, and
- * falls back to the hand-drawn glyph for the few types with no artwork.
+ * A tinted garment drawing. `typeId` (plus `variant`) picks the technical-flat
+ * illustration; the few types with no artwork fall back to a drawn glyph.
  */
 export function Silhouette({
-  id,
   typeId,
   variant,
+  fit,
+  pattern,
   color,
   secondaryColor,
   size = 48,
+  width: boxWidth,
+  height: boxHeight,
+  sticker = 0,
   className,
   title,
 }: SilhouetteProps) {
-  const art = typeId ? ART[artForType(typeId, variant) ?? ""] : undefined;
-  const label = title ? { role: "img" as const, "aria-label": title } : { "aria-hidden": true };
-  const lightness = lightnessOf(color);
-  const ink = inkFor(lightness);
+  // useId output contains characters url(#…) does not like.
+  const id = `g${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  const { body, width, height, scale } = garmentArt(typeId, variant, fit);
+  const ink = garmentInk(color, secondaryColor);
+  const def = patternDef(id, pattern, color, ink.motif, height);
 
   const vars = {
-    "--icon-fill": color,
-    "--icon-fill-2": secondaryColor ?? shadeOf(color, lightness),
-    "--icon-stroke": ink,
+    "--icon-fill": def ? `url(#${id})` : color,
+    "--icon-fill-2": ink.trim,
+    "--icon-stroke": ink.stroke,
   } as CSSProperties;
 
-  if (art) {
-    return (
-      <svg
-        width={size}
-        height={size}
-        viewBox={art.viewBox}
-        preserveAspectRatio="xMidYMid meet"
-        className={className}
-        style={vars}
-        focusable="false"
-        {...label}
-        dangerouslySetInnerHTML={{ __html: (title ? `<title>${title}</title>` : "") + art.body }}
-      />
-    );
-  }
-
-  const glyph = GLYPHS[id ?? (typeId ? silhouetteForType(typeId) : FALLBACK)] ?? GLYPHS[FALLBACK];
-  const second = secondaryColor ?? color;
+  const edge = sticker
+    ? `<g fill="#fff" stroke="#fff" stroke-width="${sticker * 2}" stroke-linejoin="round">${outlineBody(body)}</g>`
+    : "";
+  const markup =
+    (title ? `<title>${escapeText(title)}</title>` : "") +
+    (def ? `<defs>${def}</defs>` : "") +
+    `<g transform="scale(${scale[0]} ${scale[1]})">${edge}${body}${motifOverlay(pattern, typeId, ink.motif, width, height)}</g>`;
 
   return (
     <svg
-      width={size}
-      height={size}
-      viewBox={glyph.viewBox ?? "0 0 64 64"}
+      width={boxWidth ?? size}
+      height={boxHeight ?? size}
+      viewBox={`${-sticker} ${-sticker} ${width * scale[0] + sticker * 2} ${height * scale[1] + sticker * 2}`}
       preserveAspectRatio="xMidYMid meet"
-      fill={color}
       className={className}
+      style={vars}
       focusable="false"
-      {...label}
-    >
-      {title ? <title>{title}</title> : null}
-      {glyph.paths.map((d, i) => (
-        <path
-          key={`p${i}`}
-          d={d}
-          fill={isSeam(d) ? "none" : undefined}
-          stroke={ink}
-          strokeWidth={1.5}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
-        />
-      ))}
-      {glyph.secondaryPaths?.map((d, i) => (
-        <path
-          key={`s${i}`}
-          d={d}
-          fill={isSeam(d) ? "none" : second}
-          stroke={ink}
-          strokeWidth={1.5}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
-        />
-      ))}
-    </svg>
+      {...(title ? { role: "img" as const, "aria-label": title } : { "aria-hidden": true })}
+      dangerouslySetInnerHTML={{ __html: markup }}
+    />
   );
+}
+
+/** Props for drawing a piece, straight from a block or a public snapshot. */
+export function silhouetteOf(block: {
+  typeId: string;
+  variant?: string | null;
+  fit?: string | null;
+  pattern?: string | null;
+  color: { hex: string };
+  secondaryColor?: { hex: string } | null;
+}) {
+  return {
+    typeId: block.typeId,
+    variant: block.variant,
+    fit: block.fit,
+    pattern: block.pattern,
+    color: block.color.hex,
+    secondaryColor: block.secondaryColor?.hex,
+  };
 }

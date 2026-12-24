@@ -16,6 +16,9 @@ import { requireUser } from "@/lib/session";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+/** More than anyone can store (MAX_INSPOS in inspo-core.ts), so nothing is ever cut off. */
+const LIST_LIMIT = 200;
+
 export function isInspoId(value: unknown): value is string {
   return typeof value === "string" && UUID_RE.test(value);
 }
@@ -75,7 +78,8 @@ export async function listInsposForUser(userId: string): Promise<Inspo[]> {
     .select(inspoColumns)
     .from(inspos)
     .where(eq(inspos.userId, userId))
-    .orderBy(desc(inspos.createdAt));
+    .orderBy(desc(inspos.createdAt))
+    .limit(LIST_LIMIT);
   return rows.map(rowToInspo);
 }
 

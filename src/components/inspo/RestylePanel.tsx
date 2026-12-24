@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { Bookmark, Lightbulb, Loader2, Sparkles } from "lucide-react";
+import { Bookmark, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
-import { OutfitFlatLay, OutfitPieceList } from "@/components/outfit";
-import { InsetGroup, Row, SectionHeader } from "@/components/shell";
+import { OutfitPieceList, OutfitSheet } from "@/components/outfit";
+import { InsetGroup, Row } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import type { Block, GenerationResult, Outfit } from "@/domain";
 import { restyleFromInspo } from "@/server/inspo";
@@ -31,38 +31,39 @@ function ResultCard({
   function save() {
     if (saved || pending) return;
     startTransition(async () => {
-      const response = await saveLook({
-        outfit,
-        generationId: result.id,
-        styleId: result.request.styleId,
-        occasion: result.request.occasion,
-        weather: result.request.weather,
-      });
-      if (!response.ok) {
-        toast(response.errors[0] ?? "Could not save this look");
-        return;
+      try {
+        const response = await saveLook({
+          outfit,
+          generationId: result.id,
+          styleId: result.request.styleId,
+          occasion: result.request.occasion,
+          weather: result.request.weather,
+        });
+        if (!response.ok) {
+          toast(response.errors[0] ?? "Could not save this look");
+          return;
+        }
+        setSaved(true);
+        toast("Saved to Looks");
+      } catch {
+        toast("Could not save this look. Check your connection.");
       }
-      setSaved(true);
-      toast("Saved to Looks");
     });
   }
 
   return (
-    <article className="rounded-xl bg-card p-3">
-      <OutfitFlatLay blocks={blocks} slots={outfit.slots} size="lg" />
+    <article>
+      <OutfitSheet blocks={blocks} slots={outfit.slots} enter />
 
-      <div className="px-1 pt-3">
+      <div className="pt-3">
         <h3 className="text-title-3">{outfit.name}</h3>
         {outfit.why ? <p className="mt-1 text-callout text-label-2">{outfit.why}</p> : null}
         {outfit.tip ? (
-          <p className="mt-2 flex items-start gap-1.5 text-footnote text-label-2">
-            <Lightbulb size={14} strokeWidth={1.75} className="mt-0.5 shrink-0" aria-hidden />
-            <span>{outfit.tip}</span>
-          </p>
+          <p className="mt-1 text-callout text-label-2">{outfit.tip}</p>
         ) : null}
       </div>
 
-      <OutfitPieceList blocks={blocks} slots={outfit.slots} className="mt-3 bg-card-2" />
+      <OutfitPieceList blocks={blocks} slots={outfit.slots} className="mt-3" />
 
       <Button variant="secondary" className="mt-3 w-full" onClick={save} disabled={pending || saved}>
         <Bookmark size={18} strokeWidth={1.75} aria-hidden />
@@ -92,19 +93,23 @@ export function RestylePanel({ inspoId, blocks }: { inspoId: string; blocks: Blo
     setError(null);
     setStage(0);
     startTransition(async () => {
-      const response = await restyleFromInspo({ inspoId, count: COUNT });
-      if (!response.ok) {
-        setError({ code: response.code, message: response.error });
-        return;
+      try {
+        const response = await restyleFromInspo({ inspoId, count: COUNT });
+        if (!response.ok) {
+          setError({ code: response.code, message: response.error });
+          return;
+        }
+        setResult(response.result);
+      } catch {
+        setError({ code: "offline", message: "That did not get through. Check your connection and try again." });
       }
-      setResult(response.result);
     });
   }
 
   return (
     <section>
-      <SectionHeader>In this spirit</SectionHeader>
-      <div className="px-4">
+      <h2 className="px-4 text-title-2">In this spirit</h2>
+      <div className="mt-3 px-4">
         <Button className="w-full" onClick={restyle} disabled={pending}>
           {pending ? (
             <Loader2 size={18} strokeWidth={2} className="animate-spin motion-reduce:animate-none" aria-hidden />
@@ -123,9 +128,7 @@ export function RestylePanel({ inspoId, blocks }: { inspoId: string; blocks: Blo
         {error ? (
           <InsetGroup className="mt-3">
             <div className="px-4 py-3 text-subhead text-label-2">
-              {error.code === "not-configured"
-                ? "Add ANTHROPIC_API_KEY to .env.local and restart the server."
-                : error.message}
+              {error.message}
             </div>
             {error.code === "too-few-pieces" || error.code === "empty-closet" ? (
               <Row title="Add pieces" href="/closet/add" />
@@ -134,7 +137,7 @@ export function RestylePanel({ inspoId, blocks }: { inspoId: string; blocks: Blo
         ) : null}
 
         {result && !pending ? (
-          <div className="mt-3 space-y-3">
+          <div className="mt-5 space-y-8">
             {result.outfits.map((outfit) => (
               <ResultCard key={outfit.id} outfit={outfit} blocks={blocks} result={result} />
             ))}

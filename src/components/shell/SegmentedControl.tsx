@@ -41,7 +41,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={cn("relative flex h-8 select-none rounded-[9px] bg-fill p-0.5", className)}
+      className={cn("relative flex h-9 select-none rounded-[9px] bg-fill p-0.5", className)}
       onKeyDown={(event) => {
         if (event.key === "ArrowRight" || event.key === "ArrowDown") {
           event.preventDefault();
@@ -71,7 +71,7 @@ export function SegmentedControl<T extends string>({
             tabIndex={selected ? 0 : -1}
             onClick={() => onValueChange(option.value)}
             className={cn(
-              "relative z-10 min-w-0 flex-1 truncate rounded-[7px] px-3 text-footnote transition-colors duration-150 ease-out",
+              "relative z-10 after:absolute after:-inset-y-1.5 after:inset-x-0 min-w-0 flex-1 truncate rounded-[7px] px-3 text-footnote transition-colors duration-150 ease-out",
               selected ? "font-semibold text-label" : "font-medium text-label-2",
             )}
           >
