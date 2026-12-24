@@ -12,14 +12,14 @@ const DrawerPortal = DrawerPrimitive.Portal;
 const DrawerClose = DrawerPrimitive.Close;
 
 function DrawerOverlay({ className, ...props }: React.ComponentProps<typeof DrawerPrimitive.Overlay>) {
-  return <DrawerPrimitive.Overlay data-slot="drawer-overlay" className={cn("fixed inset-0 z-50 bg-black/50", className)} {...props} />;
+  return <DrawerPrimitive.Overlay data-slot="drawer-overlay" className={cn("fixed inset-0 z-50 bg-black/50 motion-reduce:![animation:none]", className)} {...props} />;
 }
 
 function DrawerContent({ className, children, ...props }: React.ComponentProps<typeof DrawerPrimitive.Content>) {
   return (
     <DrawerPortal>
       <DrawerOverlay />
-      <DrawerPrimitive.Content data-slot="drawer-content" className={cn("fixed inset-x-0 bottom-0 z-50 flex max-h-[90vh] flex-col rounded-t-2xl border bg-card shadow-[0_-8px_32px_rgb(0_0_0/0.12)] outline-none", className)} {...props}>
+      <DrawerPrimitive.Content data-slot="drawer-content" className={cn("fixed inset-x-0 bottom-0 z-50 flex max-h-[90vh] flex-col rounded-t-[28px] bg-card motion-reduce:![animation:none] motion-reduce:!transition-none shadow-[0_-8px_32px_rgb(0_0_0/0.12)] outline-none", className)} {...props}>
         <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-fill-2" />
         {children}
       </DrawerPrimitive.Content>

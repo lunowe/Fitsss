@@ -6,17 +6,16 @@ import {
   CloudLightning,
   CloudRain,
   Minus,
+  LocateFixed,
   Plus,
   Snowflake,
   Sun,
-  Thermometer,
   Wind,
   type LucideIcon,
 } from "lucide-react";
 
-import { Chip, ChipRow, InsetGroup, Row, RowIcon, Sheet } from "@/components/shell";
+import { Chip, ChipRow, Sheet } from "@/components/shell";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   WEATHER_CONDITIONS,
   WEATHER_CONDITION_LABELS,
@@ -38,12 +37,6 @@ const MAX_TEMP = 45;
 
 function clampTemp(value: number): number {
   return Math.min(MAX_TEMP, Math.max(MIN_TEMP, Math.round(value)));
-}
-
-/** Where the numbers came from, in one line under the temperature. */
-function weatherSubtitle(weather: WeatherSnapshot): string {
-  if (weather.source === "manual") return "Set by you";
-  return weather.place ?? "Your location";
 }
 
 /**
@@ -74,6 +67,10 @@ function StepButton({
       type="button"
       aria-label={label}
       className="flex size-11 shrink-0 items-center justify-center rounded-full bg-fill text-label transition-[background-color,transform] duration-150 ease-out active:scale-95 active:bg-fill-2"
+      // Keyboard and assistive tech send a click with no pointer behind it.
+      onClick={(event) => {
+        if (event.detail === 0) onStep();
+      }}
       onPointerDown={() => {
         onStep();
         timers.current.delay = setTimeout(() => {
@@ -112,6 +109,8 @@ export function WeatherSheet({
   draft,
   onDraftChange,
   onDone,
+  onLocate,
+  locating,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -119,6 +118,9 @@ export function WeatherSheet({
   /** Takes an updater so a held-down stepper never works from a stale value. */
   onDraftChange: (update: (current: WeatherDraft) => WeatherDraft) => void;
   onDone: (weather: WeatherSnapshot) => void;
+  /** Asks the device. The permission prompt only ever appears after this tap. */
+  onLocate: () => void;
+  locating: boolean;
 }) {
   const { tempC, condition } = draft;
   const stepTemp = (delta: number) =>
@@ -130,8 +132,8 @@ export function WeatherSheet({
     <Sheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Today's weather"
-      description="Used to filter your closet before anything else."
+      title="Weather"
+      description="Anything too warm or too cold stays in the closet."
       footer={
         <Button
           className="w-full"
@@ -152,14 +154,19 @@ export function WeatherSheet({
           aria-valuenow={tempC}
           aria-valuemin={MIN_TEMP}
           aria-valuemax={MAX_TEMP}
-          className="min-w-[3.5ch] text-center text-[56px] font-bold leading-none tracking-[-1px] tabular-nums text-label"
+          className="min-w-[3.5ch] text-center text-display text-[64px] tabular-nums text-label"
         >
           {tempC}°
         </div>
         <StepButton label="Warmer" icon={Plus} onStep={() => stepTemp(1)} />
       </div>
 
-      <ChipRow className="px-0 pb-1 pt-2">
+      <Button variant="secondary" className="mb-2 w-full" onClick={onLocate} disabled={locating}>
+        <LocateFixed size={18} aria-hidden />
+        {locating ? "Finding your forecast…" : "Use my location"}
+      </Button>
+
+      <ChipRow className="-mx-4 pb-1 pt-2">
         {WEATHER_CONDITIONS.map((id) => {
           const Icon = CONDITION_ICON[id];
           return (
@@ -178,78 +185,3 @@ export function WeatherSheet({
   );
 }
 
-/**
- * The weather line at the top of Today. Three states: still asking the device,
- * a known snapshot, and nothing known yet — which taps straight into the
- * manual sheet so generation is never blocked on a permission prompt.
- */
-export function WeatherRow({
-  weather,
-  loading,
-  onEdit,
-}: {
-  weather: WeatherSnapshot | null;
-  loading: boolean;
-  onEdit: () => void;
-}) {
-  if (loading && !weather) {
-    return (
-      <InsetGroup className="mx-4">
-        <div className="flex min-h-11 items-center gap-3 py-2.5 pl-4 pr-4">
-          <Skeleton className="size-7 rounded-md" />
-          <div className="flex-1 space-y-1.5">
-            <Skeleton className="h-4 w-28 rounded-md" />
-            <Skeleton className="h-3 w-20 rounded-md" />
-          </div>
-        </div>
-      </InsetGroup>
-    );
-  }
-
-  if (!weather) {
-    return (
-      <InsetGroup className="mx-4">
-        <Row
-          leading={
-            <RowIcon>
-              <Thermometer aria-hidden />
-            </RowIcon>
-          }
-          title="Set your weather"
-          subtitle="No location yet"
-          trailing={<span className="text-tint">Set</span>}
-          onClick={onEdit}
-        />
-      </InsetGroup>
-    );
-  }
-
-  const Icon = CONDITION_ICON[weather.condition];
-
-  return (
-    <InsetGroup className="mx-4">
-      <Row
-        leading={
-          <RowIcon>
-            <Icon aria-hidden />
-          </RowIcon>
-        }
-        title={
-          <span className="tabular-nums">
-            {Math.round(weather.tempC)}° · {WEATHER_CONDITION_LABELS[weather.condition]}
-          </span>
-        }
-        subtitle={weatherSubtitle(weather)}
-        trailing={
-          <button
-            type="button"
-            onClick={onEdit}
-            className="-my-2 -mr-2 min-h-11 px-2 text-body text-tint transition-opacity duration-150 active:opacity-60"
-          >
-            Edit
-          </button>
-        }
-      />
-    </InsetGroup>
-  );
-}

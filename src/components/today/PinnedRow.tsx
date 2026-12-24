@@ -2,7 +2,7 @@
 
 import { typeLabelOf } from "@/components/closet/labels";
 import { InsetGroup, Row } from "@/components/shell";
-import { Silhouette } from "@/components/silhouettes";
+import { Silhouette, silhouetteOf } from "@/components/silhouettes";
 import type { Block } from "@/domain";
 
 export type PinnedBlock = Pick<
@@ -27,10 +27,7 @@ export function PinnedRow({ block, onRemove }: { block: PinnedBlock; onRemove: (
           leading={
             <span className="flex size-9 items-center justify-center rounded-lg bg-card-2">
               <Silhouette
-                typeId={block.typeId}
-                variant={block.variant}
-                color={block.color.hex}
-                secondaryColor={block.secondaryColor?.hex}
+                {...silhouetteOf(block)}
                 size={26}
                 title={block.label}
               />

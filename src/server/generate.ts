@@ -13,7 +13,14 @@ import {
 
 /** Server actions for the Today screen. Never throws at the client. */
 
-export async function generateOutfits(input: unknown): Promise<GenerateOutfitsResult> {
+/**
+ * `builtIn` skips the language model: used for the outfits that greet the user
+ * each morning, which nobody asked for and nobody should pay for.
+ */
+export async function generateOutfits(
+  input: unknown,
+  options: { builtIn?: boolean } = {},
+): Promise<GenerateOutfitsResult> {
   const currentUser = await requireUser();
 
   const parsed = validateGenerationRequest(input);
@@ -25,7 +32,7 @@ export async function generateOutfits(input: unknown): Promise<GenerateOutfitsRe
     };
   }
 
-  const result = await generateOutfitsForUser(currentUser.id, parsed.request);
+  const result = await generateOutfitsForUser(currentUser.id, parsed.request, { builtIn: options?.builtIn === true });
   if (result.ok) revalidatePath("/today");
   return result;
 }

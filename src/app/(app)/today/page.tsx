@@ -5,10 +5,13 @@ import { Sun } from "lucide-react";
 import { EmptyState, LargeTitleHeader, Screen } from "@/components/shell";
 import { TodayScreen } from "@/components/today/TodayScreen";
 import { Button } from "@/components/ui/button";
+import { seasonalWeather } from "@/domain";
+import { dayKey } from "@/lib/day";
+import { getTimeZone } from "@/lib/timezone";
 import { listBlocks } from "@/server/blocks-queries";
 import { getLatestGeneration } from "@/server/generations-queries";
 import { listStyles } from "@/server/styles-queries";
-import { getTasteProfile } from "@/server/taste-queries";
+import { getTasteCounts } from "@/server/taste-queries";
 
 export const metadata: Metadata = {
   title: "Today",
@@ -16,28 +19,27 @@ export const metadata: Metadata = {
 
 type Props = { searchParams: Promise<{ pin?: string | string[] }> };
 
-/** "Tuesday, 2 September" — formatted on the server so the date never flickers. */
-function dateInWords(now: Date): string {
-  const weekday = now.toLocaleDateString("en-GB", { weekday: "long" });
-  const day = now.toLocaleDateString("en-GB", { day: "numeric" });
-  const month = now.toLocaleDateString("en-GB", { month: "long" });
-  return `${weekday}, ${day} ${month}`;
+/** "Tuesday 2 September", in the user's own time zone. */
+function dateInWords(now: Date, timeZone: string): string {
+  return now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone });
 }
 
 export default async function TodayPage({ searchParams }: Props) {
   const { pin } = await searchParams;
-  const [blocks, styles, latest] = await Promise.all([
+  const [blocks, styles, latest, timeZone] = await Promise.all([
     listBlocks(),
     listStyles(),
     getLatestGeneration(),
+    getTimeZone(),
   ]);
+  const now = new Date();
+  const fresh = latest !== null && dayKey(new Date(latest.createdAt), timeZone) === dayKey(now, timeZone);
 
   // A pin is only honoured when it is a piece the user still owns.
   const pinId = Array.isArray(pin) ? pin[0] : pin;
   const pinnedBlock = pinId ? (blocks.find((block) => block.id === pinId) ?? null) : null;
 
-  // One query, for the footnote under the results.
-  const taste = await getTasteProfile(latest?.request.styleId ?? null);
+  const taste = await getTasteCounts(null);
 
   // Nothing can be generated without shoes and either a top and a bottom or a
   // full-body piece — the same floor the generator enforces.
@@ -46,29 +48,26 @@ export default async function TodayPage({ searchParams }: Props) {
 
   return (
     <Screen hasBottomBar={wearable}>
-      <LargeTitleHeader title="Today" subtitle={dateInWords(new Date())} />
+      <LargeTitleHeader title="Today" subtitle={dateInWords(now, timeZone)} />
 
       {wearable ? (
         <TodayScreen
           blocks={blocks}
           styles={styles.map((style) => ({ id: style.id, name: style.name }))}
           latest={latest}
+          fresh={fresh}
+          season={seasonalWeather(now, timeZone)}
           pinnedBlock={pinnedBlock}
-          tasteSummary={{
-            // Every event in scope shapes the prompt, not just the ones the
-            // last refresh happened to read.
-            events: taste.totalEvents,
-            lines: taste.lines.length + taste.avoid.length,
-          }}
+          tasteEvents={taste.events}
         />
       ) : (
         <EmptyState
           icon={Sun}
-          title="Add a few pieces first"
-          body="Today needs at least a top, a bottom and a pair of shoes before it can put an outfit together."
+          title="Your closet comes first"
+          body="Add a top, a bottom and a pair of shoes, and there will be a fit here every morning."
           action={
             <Button className="w-full" asChild>
-              <Link href="/closet/add">Add pieces</Link>
+              <Link href={blocks.length ? "/closet/add" : "/welcome"}>{blocks.length ? "Add pieces" : "Fill my closet"}</Link>
             </Button>
           }
         />

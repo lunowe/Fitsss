@@ -6,3 +6,6 @@ export * from "./derive";
 export * from "./validate";
 export * from "./outfit";
 export * from "./inspo";
+export * from "./stylist";
+export * from "./backdrops";
+export * from "./share";
