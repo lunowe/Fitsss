@@ -70,7 +70,7 @@ export function FitSheet<T extends DrawablePiece>({
           "--i": i,
         } as CSSProperties;
         const drawing = (
-          <Silhouette {...silhouetteOf(piece)} width="100%" height="100%" className="block overflow-visible" />
+          <Silhouette {...silhouetteOf(piece)} width="100%" height="100%" className="block overflow-hidden" />
         );
         const place = cn("absolute block", enter && "fit-drop");
         // The second shoe is the same piece; one of the pair is enough to tap.

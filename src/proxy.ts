@@ -10,7 +10,9 @@ import { NextResponse } from "next/server";
  */
 export function proxy(request: NextRequest) {
   if (!getSessionCookie(request)) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    const login = new URL("/login", request.url);
+    login.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
+    return NextResponse.redirect(login);
   }
   return NextResponse.next();
 }
@@ -24,6 +26,7 @@ export const config = {
     "/styles/:path*",
     "/inspo/:path*",
     "/you/:path*",
+    "/week/:path*",
     "/welcome/:path*",
   ],
 };

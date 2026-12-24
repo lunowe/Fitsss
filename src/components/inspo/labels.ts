@@ -1,19 +1,11 @@
 import { fitLabel, getPieceType, variantLabel } from "@/domain/catalog";
 import { PATTERN_LABELS, type InspoAnalysis, type InspoPiece } from "@/domain";
 
-/** "relaxed monochrome workwear" → "Relaxed Monochrome Workwear". */
-function titleCase(words: string[]): string {
-  return words
-    .map((word) => word.trim())
-    .filter(Boolean)
-    .map((word) => word[0].toUpperCase() + word.slice(1))
-    .join(" ");
-}
-
-/** The short name a picture goes by: its first three vibe words. */
+/** The short name a picture goes by: its first two vibe words, "Relaxed, layered". */
 export function inspoName(analysis: InspoAnalysis | null): string {
-  const name = analysis ? titleCase(analysis.vibe.slice(0, 3)) : "";
-  return name || "Inspiration";
+  const words = (analysis?.vibe ?? []).map((word) => word.trim()).filter(Boolean);
+  const name = words.slice(0, 2).join(", ");
+  return name ? name[0].toUpperCase() + name.slice(1) : "Inspiration";
 }
 
 /** Catalog label for a pictured piece, e.g. "Overshirt". */
@@ -22,7 +14,7 @@ export function pieceTypeLabel(piece: Pick<InspoPiece, "typeId">): string {
 }
 
 /**
- * The pictured piece's second caption line: "Beige · Relaxed", falling back to
+ * The pictured piece's second caption line: "Beige, relaxed", falling back to
  * the pattern when the piece has neither a fit nor a variant.
  */
 export function pieceColorLine(piece: InspoPiece): string {
@@ -30,12 +22,13 @@ export function pieceColorLine(piece: InspoPiece): string {
   if (piece.fit) parts.push(fitLabel(piece.fit));
   else if (piece.variant) parts.push(variantLabel(piece.variant));
   else if (piece.pattern !== "solid") parts.push(PATTERN_LABELS[piece.pattern]);
-  return parts.join(" · ");
+  const [color, detail] = parts;
+  return detail ? `${color}, ${detail.toLowerCase()}` : color;
 }
 
 /** How close an owned piece is to the pictured one. */
-export function matchWord(score: number): string {
-  return score >= 0.8 ? "close" : score >= 0.55 ? "similar" : "loose";
+export function matchLine(score: number): string {
+  return score >= 0.8 ? "Close match" : score >= 0.55 ? "Similar piece" : "Loose match";
 }
 
 /** "You own about 70% of this look." */
@@ -52,13 +45,13 @@ export const INSPO_ERROR_MESSAGES: Record<string, string> = {
   fetch: "Could not fetch that link.",
   "too-large": "That picture is too big.",
   "not-found": "That picture is gone.",
-  "not-configured": "Add ANTHROPIC_API_KEY to .env.local and restart the server.",
-  llm: "Reading the picture did not work. Try again.",
+  "not-configured": "Reading pictures is unavailable right now. Your picture is saved.",
+  llm: "Reading the picture did not work. Try again in a moment.",
 };
 
 /**
- * The server writes the better sentence, so it wins — except for a missing key,
- * which is a developer's problem and gets the same line as Today.
+ * The server writes the better sentence, so it wins, except when reading is
+ * switched off: the reason is ours, not something the reader can act on.
  */
 export function inspoErrorMessage(code: string, message?: string): string {
   if (code === "not-configured") return INSPO_ERROR_MESSAGES["not-configured"];

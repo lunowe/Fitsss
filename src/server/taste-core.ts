@@ -411,17 +411,17 @@ function describeLlmError(error: unknown): { error: string; code: TasteRefreshEr
   if (error instanceof Anthropic.AuthenticationError) {
     return {
       code: "not-configured",
-      error: "Could not sign in to the Claude API. Check that ANTHROPIC_API_KEY is set and valid.",
+      error: "This is unavailable right now. Try again later.",
     };
   }
   if (error instanceof Anthropic.RateLimitError) {
     return { code: "llm", error: "Rate limited right now. Try again in a moment." };
   }
   if (error instanceof Anthropic.APIConnectionError) {
-    return { code: "llm", error: "Could not reach the Claude API. Check your connection and try again." };
+    return { code: "llm", error: "This is unavailable right now. Try again in a moment." };
   }
   if (error instanceof Anthropic.APIError) {
-    return { code: "llm", error: `The Claude API returned an error (${error.status ?? "unknown"}).` };
+    return { code: "llm", error: "Something went wrong on our side. Try again in a moment." };
   }
   return { code: "llm", error: "Could not update your taste notes. Try again." };
 }
@@ -474,7 +474,7 @@ export async function refreshTasteNotesForUser(
     return {
       ok: false,
       code: "not-configured",
-      error: "No Claude API key yet. Add ANTHROPIC_API_KEY to .env.local to learn your taste.",
+      error: "Learning your taste is unavailable right now.",
     };
   }
 

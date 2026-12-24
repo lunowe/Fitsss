@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 /** Uppercase footnote label above a grouped list. */
 export function SectionHeader({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <p className={cn("mb-2 px-4 text-footnote font-medium uppercase tracking-[0.4px] text-label-2", className)}>
+    <p className={cn("mb-2 px-4 text-subhead font-semibold text-label-2", className)}>
       {children}
     </p>
   );

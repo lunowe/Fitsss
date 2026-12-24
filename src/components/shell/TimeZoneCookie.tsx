@@ -10,7 +10,9 @@ export function TimeZoneCookie() {
     const zone = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC");
     if (document.cookie.split("; ").includes(`tz=${zone}`)) return;
     document.cookie = `tz=${zone}; path=/; max-age=31536000; samesite=lax`;
-    router.refresh();
+    // Not in the mounting commit itself: the router is not ready for it yet.
+    const timer = setTimeout(() => router.refresh());
+    return () => clearTimeout(timer);
   }, [router]);
   return null;
 }

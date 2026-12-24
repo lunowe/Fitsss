@@ -15,8 +15,10 @@ export default async function NewInspoPage({ searchParams }: Props) {
 
   return (
     <Screen>
-      <LargeTitleHeader title="Add a picture" leading={<BackButton href="/inspo" label="Inspo" />} />
-      <AddInspo initialErrorCode={code} />
+      <LargeTitleHeader title="Add a picture" leading={<BackButton href="/looks?tab=inspo" label="Inspo" />} />
+      <div className="px-4">
+        <AddInspo initialErrorCode={code} />
+      </div>
     </Screen>
   );
 }

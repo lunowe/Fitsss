@@ -1,27 +1,24 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
-import { SwatchDot } from "@/components/shell";
-import { Silhouette } from "@/components/silhouettes";
 import type { Block } from "@/domain/types";
 import { cn } from "@/lib/utils";
 
-import { colorLineOf, headlineOf } from "./labels";
+import { Garment } from "./Garment";
+import { TILE_ASPECT, colorLineOf, headlineOf } from "./labels";
 
-/**
- * The square, card-2 coloured well a piece's silhouette sits in. Shared by the
- * closet grid tile and the item detail hero so both read as the same object.
- */
+/** A piece in a quiet square well, for pickers and swap sheets. */
 export function BlockThumb({
   block,
-  size = 72,
+  size,
   className,
   children,
 }: {
-  block: Pick<Block, "typeId" | "variant" | "color" | "secondaryColor" | "label">;
-  /** Silhouette size in px. */
+  block: Pick<Block, "typeId" | "variant" | "fit" | "pattern" | "color" | "secondaryColor" | "label">;
+  /** Longest side in px. Fills the well when left out. */
   size?: number;
   className?: string;
-  children?: React.ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <div
@@ -30,45 +27,33 @@ export function BlockThumb({
         className,
       )}
     >
-      <Silhouette
-        typeId={block.typeId}
-        variant={block.variant}
-        color={block.color.hex}
-        secondaryColor={block.secondaryColor?.hex}
-        size={size}
-        title={block.label}
-      />
+      <span className={cn("block", !size && "size-[84%]")} style={size ? { width: size, height: size } : undefined}>
+        <Garment piece={block} title={block.label} />
+      </span>
       {children}
     </div>
   );
 }
 
-/** One piece in the closet grid. Tapping it opens the item detail page. */
+/** One piece in the closet grid: the garment, then two short lines. */
 export function BlockTile({ block }: { block: Block }) {
   return (
     <Link
       href={`/closet/${block.id}`}
-      className="block rounded-xl bg-card p-2 transition-transform duration-150 ease-out active:scale-[0.98]"
+      className="flex flex-col rounded-[20px] bg-card px-2 pb-2.5 pt-2.5 transition-transform duration-150 ease-out active:scale-[0.97]"
     >
-      <BlockThumb block={block}>
+      <span className={cn("relative block w-full", TILE_ASPECT[block.category])}>
+        <Garment piece={block} />
         {block.quantity > 1 ? (
-          <span className="absolute right-1.5 top-1.5 rounded-full bg-fill px-1.5 py-0.5 text-caption font-medium tabular-nums text-label-2">
+          <span className="absolute -right-0.5 -top-0.5 rounded-full bg-ink px-1.5 py-0.5 text-caption font-semibold tabular-nums text-ink-fg">
             ×{block.quantity}
           </span>
         ) : null}
-      </BlockThumb>
-      <div className="px-1 pb-0.5 pt-2">
-        <p className="truncate text-subhead font-medium text-label">{headlineOf(block)}</p>
-        <p className="mt-0.5 flex items-center gap-1.5 text-footnote text-label-2">
-          <SwatchDot
-            hex={block.color.hex}
-            secondaryHex={block.secondaryColor?.hex}
-            size={10}
-            className="ring-1 ring-inset ring-separator"
-          />
-          <span className="truncate">{colorLineOf(block)}</span>
-        </p>
-      </div>
+      </span>
+      <span className="mt-2 text-center text-footnote font-semibold leading-4 text-label [overflow-wrap:anywhere]">
+        {block.nickname ?? headlineOf(block).replace("T-", "T\u2011")}
+      </span>
+      <span className="mt-0.5 text-center text-caption leading-[15px] text-label-2">{colorLineOf(block)}</span>
     </Link>
   );
 }

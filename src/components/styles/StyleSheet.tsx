@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -12,17 +12,16 @@ import { createStyle, updateStyle } from "@/server/styles";
 import type { Style } from "@/server/styles-queries";
 import { MAX_STYLE_NAME, MAX_STYLE_TEXT } from "@/server/styles-validate";
 
-const DESCRIPTION_PLACEHOLDER =
-  "Clean lines, mostly neutrals, one dark piece, loose top with straight trousers, white sneakers.";
-const RULES_PLACEHOLDER = "No logos\nNever tuck a tee";
+const DESCRIPTION_PLACEHOLDER = "Mostly navy and white, relaxed t-shirts, straight jeans, white sneakers.";
+const RULES_PLACEHOLDER = "No logos\nNo sweatpants";
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <section>
-      <p className="mb-2 text-footnote font-medium uppercase tracking-[0.4px] text-label-2">{label}</p>
+    <label className="block">
+      <span className="mb-2 block text-subhead font-semibold">{label}</span>
       {children}
-      {hint ? <p className="mt-1.5 text-footnote text-label-2">{hint}</p> : null}
-    </section>
+      {hint ? <span className="mt-1.5 block text-footnote text-label-2">{hint}</span> : null}
+    </label>
   );
 }
 
@@ -52,14 +51,18 @@ export function StyleSheet({
   function save() {
     const input = { name, description, rules };
     startTransition(async () => {
-      const result = style ? await updateStyle(style.id, input) : await createStyle(input);
-      if (!result.ok) {
-        setError(result.errors[0] ?? "Could not save this style");
-        return;
+      try {
+        const result = style ? await updateStyle(style.id, input) : await createStyle(input);
+        if (!result.ok) {
+          setError(result.errors[0] ?? "Could not save this style");
+          return;
+        }
+        onOpenChange(false);
+        toast(style ? "Style saved" : "Style added");
+        router.refresh();
+      } catch {
+        setError("Could not save this style. Check your connection.");
       }
-      onOpenChange(false);
-      toast(style ? "Saved" : "Style added");
-      router.refresh();
     });
   }
 
@@ -68,7 +71,7 @@ export function StyleSheet({
       open={open}
       onOpenChange={onOpenChange}
       title={style ? "Edit style" : "New style"}
-      description={style ? undefined : "Describe how you actually dress."}
+      description={style ? undefined : "Say it the way you would to a friend."}
       footer={
         <div className="space-y-2">
           {error ? (
@@ -76,7 +79,7 @@ export function StyleSheet({
               {error}
             </p>
           ) : null}
-          <Button className="w-full" onClick={save} disabled={pending}>
+          <Button className="w-full" onClick={save} disabled={pending || !name.trim()}>
             {pending ? "Saving…" : "Save"}
           </Button>
         </div>
@@ -94,7 +97,7 @@ export function StyleSheet({
           />
         </Field>
 
-        <Field label="Description" hint="Written in your words. Outfits are generated against this text.">
+        <Field label="Description" hint="Name the pieces, fits and colors you reach for. Fits are picked to match.">
           <Textarea
             value={description}
             onChange={(event) => setDescription(event.target.value)}
@@ -105,7 +108,7 @@ export function StyleSheet({
           />
         </Field>
 
-        <Field label="Rules" hint="One rule per line. These are never broken.">
+        <Field label="Rules" hint="One per line. Start with No or Never to rule something out.">
           <Textarea
             value={rules}
             onChange={(event) => setRules(event.target.value)}

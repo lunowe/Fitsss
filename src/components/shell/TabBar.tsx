@@ -15,7 +15,7 @@ const TABS = [
 
 /** Screens that live under a tab without sharing its path. */
 const NESTED: Partial<Record<(typeof TABS)[number]["href"], string[]>> = {
-  "/looks": ["/inspo"],
+  "/looks": ["/inspo", "/week"],
   "/you": ["/styles"],
 };
 

@@ -23,7 +23,7 @@ function Toaster(props: ToasterProps) {
           "--border-radius": "999px",
         } as CSSProperties
       }
-      toastOptions={{ classNames: { toast: "!px-5 !text-[15px] !font-medium", actionButton: "!bg-ink-fg !text-ink" } }}
+      toastOptions={{ classNames: { toast: "!inset-x-0 !mx-auto !w-fit !max-w-full !px-5 !py-3 !text-[15px] !font-medium", actionButton: "!bg-ink-fg !text-ink" } }}
       {...props}
     />
   );

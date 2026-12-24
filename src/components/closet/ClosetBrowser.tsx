@@ -4,11 +4,13 @@ import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search, X } from "lucide-react";
 
-import { Chip, ChipRow, InsetGroup, LargeTitleHeader, Row, SectionHeader } from "@/components/shell";
-import { CATEGORIES, CATEGORY_LABELS, type Block, type Category } from "@/domain";
+import { Chip, ChipRow, InsetGroup, LargeTitleHeader, Row } from "@/components/shell";
+import { CATEGORIES, CATEGORY_LABELS, countFits, type Block, type Category } from "@/domain";
 
 import { BlockTile } from "./BlockTile";
-import { searchHaystack } from "./labels";
+import { GroupTitle } from "./GroupTitle";
+import { count } from "./labels";
+import { matchesSearch } from "./search";
 
 const ORDER = new Map(CATEGORIES.map((category, index) => [category, index]));
 
@@ -34,16 +36,15 @@ export function ClosetBrowser({ blocks, archivedCount }: { blocks: Block[]; arch
 
   const requested = searchParams.get("c");
   const present = CATEGORIES.filter((category) => (counts.get(category) ?? 0) > 0);
-  const active: Category | "all" =
-    requested && present.includes(requested as Category) ? (requested as Category) : "all";
+  const active: Category | "all" = requested && present.includes(requested as Category) ? (requested as Category) : "all";
 
   const total = blocks.reduce((sum, block) => sum + block.quantity, 0);
 
-  const trimmed = query.trim().toLowerCase();
+  const fits = countFits(blocks);
+
+  const trimmed = query.trim();
   const scoped = active === "all" ? blocks : blocks.filter((block) => block.category === active);
-  const matches = sortByCategory(
-    trimmed ? scoped.filter((block) => searchHaystack(block).includes(trimmed)) : scoped,
-  );
+  const matches = sortByCategory(trimmed ? scoped.filter((block) => matchesSearch(block, trimmed)) : scoped);
 
   const groups: { category: Category; items: Block[] }[] = [];
   for (const block of matches) {
@@ -66,7 +67,7 @@ export function ClosetBrowser({ blocks, archivedCount }: { blocks: Block[]; arch
     <>
       <LargeTitleHeader
         title="Closet"
-        subtitle={`${total} ${total === 1 ? "piece" : "pieces"}`}
+        subtitle={fits ? `${count(total, "piece")}, ${count(fits, "fit")}` : count(total, "piece")}
         trailing={
           <button
             type="button"
@@ -84,13 +85,9 @@ export function ClosetBrowser({ blocks, archivedCount }: { blocks: Block[]; arch
             All
           </Chip>
           {present.map((category) => (
-            <Chip
-              key={category}
-              selected={active === category}
-              onClick={() => selectCategory(category)}
-            >
+            <Chip key={category} selected={active === category} onClick={() => selectCategory(category)}>
               {CATEGORY_LABELS[category]}
-              <span className="tabular-nums opacity-60">{counts.get(category)}</span>
+              <span className="tabular-nums opacity-70">{counts.get(category)}</span>
             </Chip>
           ))}
         </ChipRow>
@@ -98,23 +95,26 @@ export function ClosetBrowser({ blocks, archivedCount }: { blocks: Block[]; arch
 
       {searchOpen ? (
         <div className="px-4 pb-3">
-          <div className="flex h-10 items-center gap-2 rounded-[10px] bg-fill px-2.5">
+          <div className="flex h-11 items-center gap-2 rounded-xl bg-fill pl-3 focus-within:ring-2 focus-within:ring-tint">
             <Search size={17} className="shrink-0 text-label-2" aria-hidden />
             <input
               autoFocus
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search your closet"
+              placeholder="Try navy tee"
+              autoCapitalize="none"
+              autoCorrect="off"
+              enterKeyHint="search"
               aria-label="Search your closet"
-              className="h-full min-w-0 flex-1 bg-transparent text-body text-label outline-none placeholder:text-label-3 [&::-webkit-search-cancel-button]:hidden"
+              className="h-full min-w-0 flex-1 bg-transparent text-body text-label outline-none placeholder:text-label-2 [&::-webkit-search-cancel-button]:hidden"
             />
             {query ? (
               <button
                 type="button"
                 onClick={() => setQuery("")}
                 aria-label="Clear search"
-                className="-mr-1 flex size-8 shrink-0 items-center justify-center text-label-2 active:opacity-60"
+                className="flex size-11 shrink-0 items-center justify-center text-label-2 active:opacity-60"
               >
                 <X size={17} strokeWidth={2.25} />
               </button>
@@ -124,15 +124,24 @@ export function ClosetBrowser({ blocks, archivedCount }: { blocks: Block[]; arch
       ) : null}
 
       {groups.length === 0 ? (
-        <p className="px-8 py-14 text-center text-callout text-label-2">
-          {trimmed ? `No pieces match “${query.trim()}”.` : "Nothing here yet."}
-        </p>
+        <div className="px-8 py-14 text-center text-callout text-label-2">
+          <p>
+            {trimmed
+              ? `Nothing matches “${trimmed}”${active === "all" ? "" : ` in ${CATEGORY_LABELS[active].toLowerCase()}`}.`
+              : "Nothing here yet."}
+          </p>
+          {trimmed && active !== "all" ? (
+            <button type="button" onClick={() => selectCategory("all")} className="mt-1 h-11 text-tint active:opacity-60">
+              Search everything
+            </button>
+          ) : null}
+        </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-7">
           {groups.map((group) => (
             <section key={group.category}>
-              {active === "all" ? <SectionHeader>{CATEGORY_LABELS[group.category]}</SectionHeader> : null}
-              <div className="grid grid-cols-2 gap-3 px-4">
+              {active === "all" ? <GroupTitle>{CATEGORY_LABELS[group.category]}</GroupTitle> : null}
+              <div className="grid grid-cols-3 gap-2 px-4">
                 {group.items.map((block) => (
                   <BlockTile key={block.id} block={block} />
                 ))}
@@ -144,11 +153,7 @@ export function ClosetBrowser({ blocks, archivedCount }: { blocks: Block[]; arch
 
       {archivedCount > 0 ? (
         <InsetGroup className="mx-4 mt-8">
-          <Row
-            href="/closet/archived"
-            title="Archived"
-            trailing={<span className="tabular-nums">{archivedCount}</span>}
-          />
+          <Row href="/closet/archived" title="Archived" trailing={<span className="tabular-nums">{archivedCount}</span>} />
         </InsetGroup>
       ) : null}
     </>

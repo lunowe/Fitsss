@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from
 import { Check, ImageIcon, Send, Shuffle, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
+import { WornMoment } from "@/components/log/WornMoment";
 import { ScoreBreakdown } from "@/components/outfit";
 import { ShareFitSheet } from "@/components/share/ShareFitSheet";
 import { BottomBar, Chip, ChipRow, InsetGroup, Row, RowIcon, Sheet } from "@/components/shell";
@@ -22,9 +23,10 @@ import {
   type Outfit,
   type WeatherSnapshot,
 } from "@/domain";
+import { streakAfterToday, type Streak } from "@/domain/log";
 import { recordOutfitEvent } from "@/server/feedback";
 import { generateOutfits, swapSlot } from "@/server/generate";
-import { markWorn, saveLook } from "@/server/looks";
+import { markWorn, saveLook, undoWorn } from "@/server/looks";
 import { getWeather } from "@/server/weather";
 
 import { OutfitCarousel } from "./OutfitCarousel";
@@ -92,6 +94,7 @@ export function TodayScreen({
   season,
   pinnedBlock = null,
   tasteEvents = 0,
+  streak,
 }: {
   blocks: Block[];
   styles: StyleOption[];
@@ -104,6 +107,8 @@ export function TodayScreen({
   pinnedBlock?: PinnedBlock | null;
   /** How many of the user's choices shape these outfits. */
   tasteEvents?: number;
+  /** Days in a row with something worn, before today's tap. */
+  streak: Streak;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -129,6 +134,9 @@ export function TodayScreen({
   const [error, setError] = useState<{ code: string; message: string } | null>(null);
 
   const [sheet, setSheet] = useState<"weather" | "tune" | "score" | "share" | "nope" | null>(null);
+  /** The outfit being celebrated, with the streak as it stood when it was worn. */
+  const [reward, setReward] = useState<{ outfit: Outfit; lookId: string; streak: Streak } | null>(null);
+  const [rewardOpen, setRewardOpen] = useState(false);
   const [swapping, setSwapping] = useState<Block | null>(null);
   const toggle = (name: NonNullable<typeof sheet>) => (open: boolean) => setSheet(open ? name : null);
 
@@ -177,11 +185,13 @@ export function TodayScreen({
     const key = pinnedBlock?.id ?? "none";
     if (greeted.current === key) return;
     greeted.current = key;
-    void (async () => {
+    // After this commit: a server action sent while the router is still
+    // mounting is an error.
+    setTimeout(async () => {
       let now = getWeatherSnapshot();
       if (!now && (await locationAlreadyAllowed())) now = await fetchForecast();
       if (!fresh || !latest || pinnedBlock) generate({ weather: now ?? season });
-    })();
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a greeting, not a subscription
   }, [pinnedBlock?.id]);
 
@@ -242,7 +252,19 @@ export function TodayScreen({
       }
       navigator.vibrate?.(18);
       patch(outfit.id, { worn: true });
-      toast("Logged. Go be seen.");
+      setReward({ outfit, lookId, streak: streakAfterToday(streak) });
+      setRewardOpen(true);
+    });
+  }
+
+  function takeBack() {
+    if (!reward) return;
+    const { outfit, lookId } = reward;
+    setRewardOpen(false);
+    act(async () => {
+      await undoWorn(lookId);
+      patch(outfit.id, { worn: false });
+      router.refresh();
     });
   }
 
@@ -429,6 +451,19 @@ export function TodayScreen({
           generate({ asked: true });
         }}
       />
+
+      {reward ? (
+        <WornMoment
+          open={rewardOpen}
+          onOpenChange={(open) => {
+            setRewardOpen(open);
+            if (!open) router.refresh();
+          }}
+          pieces={blocksForSlots(reward.outfit.slots, byId)}
+          streak={reward.streak}
+          onUndo={takeBack}
+        />
+      ) : null}
 
       {current ? (
         <>

@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 /** One garment out of the sprite. */
 export function DemoGarment({ id, className }: { id: string; className?: string }) {
   return (
-    <svg className={cn("block size-full overflow-visible", className)} aria-hidden focusable="false">
+    <svg className={cn("block size-full", className)} aria-hidden focusable="false">
       <use href={`#${id}`} />
     </svg>
   );

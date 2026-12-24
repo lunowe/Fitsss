@@ -9,6 +9,7 @@ import { seasonalWeather } from "@/domain";
 import { dayKey } from "@/lib/day";
 import { getTimeZone } from "@/lib/timezone";
 import { listBlocks } from "@/server/blocks-queries";
+import { getFitLog } from "@/server/log-queries";
 import { getLatestGeneration } from "@/server/generations-queries";
 import { listStyles } from "@/server/styles-queries";
 import { getTasteCounts } from "@/server/taste-queries";
@@ -26,11 +27,12 @@ function dateInWords(now: Date, timeZone: string): string {
 
 export default async function TodayPage({ searchParams }: Props) {
   const { pin } = await searchParams;
-  const [blocks, styles, latest, timeZone] = await Promise.all([
+  const [blocks, styles, latest, timeZone, log] = await Promise.all([
     listBlocks(),
     listStyles(),
     getLatestGeneration(),
     getTimeZone(),
+    getFitLog(),
   ]);
   const now = new Date();
   const fresh = latest !== null && dayKey(new Date(latest.createdAt), timeZone) === dayKey(now, timeZone);
@@ -59,6 +61,7 @@ export default async function TodayPage({ searchParams }: Props) {
           season={seasonalWeather(now, timeZone)}
           pinnedBlock={pinnedBlock}
           tasteEvents={taste.events}
+          streak={log.streak}
         />
       ) : (
         <EmptyState

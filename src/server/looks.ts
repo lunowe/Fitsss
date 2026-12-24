@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { db } from "@/db";
@@ -249,4 +249,46 @@ export async function markWorn(id: string): Promise<LookResult> {
   revalidate();
   revalidatePath(`/looks/${id}`);
   return { ok: true, look: worn };
+}
+
+/** Takes back today's "worn" on a look, for the tap that was a mistake. */
+export async function undoWorn(id: string): Promise<LookResult> {
+  const currentUser = await requireUser();
+  if (!UUID_RE.test(id)) return { ok: false, errors: NOT_FOUND };
+
+  const timeZone = await getTimeZone();
+  const today = dayKey(new Date(), timeZone);
+  const look = await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(looks)
+      .where(and(eq(looks.id, id), eq(looks.userId, currentUser.id)))
+      .for("update");
+    if (!current) return null;
+
+    const [last, before] = await tx
+      .select({ id: outfitEvents.id, createdAt: outfitEvents.createdAt })
+      .from(outfitEvents)
+      .where(and(eq(outfitEvents.userId, currentUser.id), eq(outfitEvents.lookId, id), eq(outfitEvents.type, "worn")))
+      .orderBy(desc(outfitEvents.createdAt))
+      .limit(2);
+    if (!last || dayKey(last.createdAt, timeZone) !== today) return rowToLook(current);
+
+    await tx.delete(outfitEvents).where(eq(outfitEvents.id, last.id));
+    const [row] = await tx
+      .update(looks)
+      .set({
+        wornCount: sql`greatest(${looks.wornCount} - 1, 0)`,
+        lastWornAt: before?.createdAt ?? null,
+        updatedAt: new Date(),
+      })
+      .where(eq(looks.id, id))
+      .returning();
+    return rowToLook(row);
+  });
+
+  if (!look) return { ok: false, errors: NOT_FOUND };
+  revalidate();
+  revalidatePath(`/looks/${id}`);
+  return { ok: true, look };
 }

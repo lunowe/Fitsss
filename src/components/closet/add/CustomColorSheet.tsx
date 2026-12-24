@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Sheet } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { customColor, isLightHex, normalizeHex, type BlockColor } from "@/domain";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +27,7 @@ export function CustomColorSheet({
   onOpenChange: (open: boolean) => void;
   onAdd: (color: BlockColor) => void;
 }) {
+  const id = useId();
   const [name, setName] = useState("");
   const [hex, setHex] = useState(DEFAULT_HEX);
   const [preview, setPreview] = useState(DEFAULT_HEX);
@@ -58,8 +60,8 @@ export function CustomColorSheet({
     <Sheet
       open={open}
       onOpenChange={close}
-      title="Custom color"
-      description="For anything the palette does not cover."
+      title="Another color"
+      description="Tap the circle to match it by eye."
       footer={
         <Button className="w-full" disabled={!color} onClick={submit}>
           Add color
@@ -67,10 +69,10 @@ export function CustomColorSheet({
       }
     >
       <div className="space-y-4 pt-1">
-        <div className="flex items-center gap-4">
+        <div className="flex items-start gap-4">
           <div
             className={cn(
-              "relative size-16 shrink-0 rounded-full",
+              "relative mt-1 size-24 shrink-0 rounded-full",
               isLightHex(preview) && "ring-1 ring-inset ring-separator",
             )}
             style={{ background: preview }}
@@ -83,33 +85,44 @@ export function CustomColorSheet({
               className="absolute inset-0 size-full cursor-pointer opacity-0"
             />
           </div>
-          <div className="min-w-0 flex-1 space-y-2">
-            <Input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Name, e.g. Dusty rose"
-              maxLength={40}
-              autoComplete="off"
-            />
-            <Input
-              value={hex}
-              onChange={(e) => changeHex(e.target.value)}
-              placeholder="#rrggbb"
-              spellCheck={false}
-              autoCapitalize="none"
-              autoCorrect="off"
-              autoComplete="off"
-              className="font-mono tabular-nums"
-              aria-invalid={!color}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") submit();
-              }}
-            />
+          <div className="min-w-0 flex-1 space-y-3">
+            <div>
+              <Label htmlFor={`${id}-name`} className="mb-1.5 block">
+                Name
+              </Label>
+              <Input
+                id={`${id}-name`}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Dusty rose"
+                maxLength={40}
+                autoComplete="off"
+                className="bg-card-2 text-body"
+              />
+            </div>
+            <div>
+              <Label htmlFor={`${id}-hex`} className="mb-1.5 block">
+                Hex code
+              </Label>
+              <Input
+                id={`${id}-hex`}
+                value={hex}
+                onChange={(e) => changeHex(e.target.value)}
+                placeholder="#rrggbb"
+                spellCheck={false}
+                autoCapitalize="none"
+                autoCorrect="off"
+                autoComplete="off"
+                className="bg-card-2 text-body tabular-nums"
+                aria-invalid={!color}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") submit();
+                }}
+              />
+            </div>
           </div>
         </div>
-        <p className="text-footnote text-label-2">
-          {color ? `Filed under ${color.family}. Tap the circle to pick visually.` : "Enter a hex like #7a5230."}
-        </p>
+        {color ? null : <p className="text-footnote text-destructive">A hex code looks like #7a5230.</p>}
       </div>
     </Sheet>
   );

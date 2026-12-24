@@ -71,17 +71,17 @@ function describeLlmError(error: unknown): InspoError {
   if (error instanceof Anthropic.AuthenticationError) {
     return fail(
       "not-configured",
-      "Could not sign in to the Claude API. Check that ANTHROPIC_API_KEY is set and valid.",
+      "This is unavailable right now. Try again later.",
     );
   }
   if (error instanceof Anthropic.RateLimitError) {
     return fail("llm", "Rate limited right now. Try again in a moment.");
   }
   if (error instanceof Anthropic.APIConnectionError) {
-    return fail("llm", "Could not reach the Claude API. Check your connection and try again.");
+    return fail("llm", "This is unavailable right now. Try again in a moment.");
   }
   if (error instanceof Anthropic.APIError) {
-    return fail("llm", `The Claude API returned an error (${error.status ?? "unknown"}).`);
+    return fail("llm", "Something went wrong on our side. Try again in a moment.");
   }
   return fail("llm", "Reading the picture did not work. Try again.");
 }
@@ -238,7 +238,7 @@ async function readPicture(userId: string, id: string, image: Buffer): Promise<I
   if (!mock && !isLlmConfigured()) {
     return fail(
       "not-configured",
-      "No Claude API key yet. Add ANTHROPIC_API_KEY to .env.local to read pictures.",
+      "Reading pictures is unavailable right now.",
     );
   }
 

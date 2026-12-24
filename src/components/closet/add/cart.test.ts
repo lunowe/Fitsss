@@ -62,6 +62,14 @@ describe("expandDraft", () => {
   });
 });
 
+describe("expandDraft with a second colour", () => {
+  it("puts it on patterned pieces only, and never on its own colour", () => {
+    const striped = expandDraft(draft({ pattern: "stripe", secondaryColor: black }), true);
+    expect(striped.map((i) => i.secondaryColor?.name)).toEqual(["Black", "Black", undefined, undefined]);
+    expect(expandDraft(draft({ secondaryColor: black }), true).some((i) => i.secondaryColor)).toBe(false);
+  });
+});
+
 describe("addToCart", () => {
   it("merges identical lines by incrementing quantity", () => {
     const first = addToCart([], expandDraft(draft({ colors: [white], options: ["regular"] }), true));
