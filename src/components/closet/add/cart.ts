@@ -33,12 +33,12 @@ export interface CartLine {
 export interface Draft {
   typeId: string;
   colors: BlockColor[];
-  /** Colour of the stripes, checks or print. Ignored for a solid piece. */
-  secondaryColor?: BlockColor;
   /** Fit ids for garments, variant ids for footwear and accessories. */
   options: string[];
   materials: MaterialId[];
   pattern: Pattern;
+  /** Color of the stripes, checks or print; unset draws a contrasting ink. Ignored for solid. */
+  patternColor?: BlockColor;
   weight?: Weight;
   nickname?: string;
   notes?: string;
@@ -64,6 +64,7 @@ export function lineKey(input: CartInput): string {
     input.variant ?? null,
     input.material ?? null,
     input.pattern,
+    input.patternColor ? colorKey(input.patternColor) : null,
     input.weight ?? null,
     input.nickname ?? null,
     input.notes ?? null,
@@ -80,10 +81,11 @@ export function expandDraft(draft: Draft, usesFit: boolean): CartInput[] {
         const input: CartInput = { typeId: draft.typeId, color, pattern: draft.pattern };
         if (usesFit) input.fit = option;
         else input.variant = option;
-        // White stripes on white are no stripes: that piece keeps its automatic second colour.
-        const second = draft.pattern === "solid" ? undefined : draft.secondaryColor;
-        if (second && colorKey(second) !== colorKey(color)) input.secondaryColor = second;
         if (material) input.material = material;
+        // One pattern color for several pieces: white stripes on the white one are no stripes, so
+        // that piece keeps its automatic color. Picked for a single piece, tone on tone is meant.
+        const ink = draft.pattern === "solid" ? undefined : draft.patternColor;
+        if (ink && (draft.colors.length === 1 || colorKey(ink) !== colorKey(color))) input.patternColor = ink;
         if (draft.weight) input.weight = draft.weight;
         if (draft.nickname) input.nickname = draft.nickname;
         if (draft.notes) input.notes = draft.notes;
@@ -167,6 +169,7 @@ export function parseCart(raw: unknown): CartLine[] {
     if (typeof candidate.typeId !== "string" || !getPieceType(candidate.typeId)) continue;
     if (!isColor(candidate.color)) continue;
     if (typeof candidate.pattern !== "string") continue;
+    if (candidate.patternColor !== undefined && !isColor(candidate.patternColor)) delete candidate.patternColor;
     const q = Number(quantity);
     if (!Number.isInteger(q) || q < 1 || q > MAX_QUANTITY) continue;
     out.push({ key: lineKey(candidate), input: candidate, quantity: q });

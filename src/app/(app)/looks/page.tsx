@@ -4,35 +4,33 @@ import { LayoutGrid } from "lucide-react";
 
 import { InspoGrid } from "@/components/inspo/InspoGrid";
 import { FitLogView } from "@/components/log/FitLogView";
-import { LooksTabs, type LooksTab } from "@/components/looks/LooksTabs";
+import { LooksTabs } from "@/components/looks/LooksTabs";
 import { OutfitCard, outfitMeta } from "@/components/outfit";
 import { EmptyState, Screen } from "@/components/shell";
+import { TripsShelf, tripsSubtitle } from "@/components/trips/TripsShelf";
 import { Button } from "@/components/ui/button";
 import { listBlocks } from "@/server/blocks-queries";
 import { listInspos } from "@/server/inspo-queries";
 import { getFitLog } from "@/server/log-queries";
 import { listLooks } from "@/server/looks-queries";
 import { listStyles } from "@/server/styles-queries";
+import { listTripsForShelf } from "@/server/trips-queries";
 
 export const metadata: Metadata = {
   title: "Looks",
 };
 
-type Props = { searchParams: Promise<{ tab?: string | string[] }> };
-
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export default async function LooksPage({ searchParams }: Props) {
-  const { tab } = await searchParams;
-  const initialTab: LooksTab = tab === "log" || tab === "inspo" ? tab : "saved";
-
+export default async function LooksPage() {
   // Archived pieces are included so a look keeps rendering after a piece leaves the closet.
-  const [looks, inspos, styles, log, blocks] = await Promise.all([
+  const [looks, inspos, styles, log, blocks, trips] = await Promise.all([
     listLooks(),
     listInspos(),
     listStyles(),
     getFitLog(),
     listBlocks({ includeArchived: true }),
+    listTripsForShelf(),
   ]);
   const daysLogged = new Set(log.fits.map((fit) => fit.day)).size;
 
@@ -66,12 +64,11 @@ export default async function LooksPage({ searchParams }: Props) {
   return (
     <Screen>
       <LooksTabs
-        key={initialTab}
-        initialTab={initialTab}
         subtitles={{
           saved: looks.length ? count(looks.length, "fit saved", "fits saved") : "Nothing saved yet",
           log: daysLogged ? count(daysLogged, "day logged", "days logged") : "What you wore, day by day",
           inspo: inspos.length ? count(inspos.length, "picture", "pictures") : "Pictures to dress like",
+          trips: tripsSubtitle(trips),
         }}
         saved={saved}
         log={
@@ -83,6 +80,7 @@ export default async function LooksPage({ searchParams }: Props) {
             lookIds={looks.map((look) => look.id)}
           />
         }
+        trips={<TripsShelf entries={trips} />}
         inspo={<InspoGrid inspos={inspos} styles={styles.map((style) => ({ id: style.id, name: style.name }))} />}
       />
     </Screen>

@@ -10,12 +10,14 @@ import { InsetGroup, Screen, SwatchDot } from "@/components/shell";
 import { PATTERN_LABELS, WEIGHT_LABELS, countFits, getPieceType, isGarment } from "@/domain";
 import { cn } from "@/lib/utils";
 import { getBlock, listBlocks } from "@/server/blocks-queries";
+import { applyUserCatalog } from "@/server/catalog-queries";
 
 type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   const block = await getBlock(id);
+  await applyUserCatalog();
   return { title: block ? headlineOf(block) : "Piece" };
 }
 
@@ -55,6 +57,7 @@ export default async function BlockDetailPage({ params }: Props) {
   const { id } = await params;
   const [block, closet] = await Promise.all([getBlock(id), listBlocks()]);
   if (!block) notFound();
+  await applyUserCatalog();
 
   const type = getPieceType(block.typeId);
   if (!type) notFound();
@@ -96,6 +99,11 @@ export default async function BlockDetailPage({ params }: Props) {
           ) : null}
           {variation ? <Detail name={isGarment(type) ? "Fit" : "Style"}>{variation}</Detail> : null}
           {block.pattern === "solid" ? null : <Detail name="Pattern">{PATTERN_LABELS[block.pattern]}</Detail>}
+          {block.patternColor ? (
+            <Detail name="Pattern color">
+              <ColorValue name={block.patternColor.name} hex={block.patternColor.hex} />
+            </Detail>
+          ) : null}
           {material ? <Detail name="Material">{material}</Detail> : null}
           {isGarment(type) ? <Detail name="Weight">{WEIGHT_LABELS[block.effectiveWeight]}</Detail> : null}
           {block.quantity > 1 ? <Detail name="You own">{block.quantity}</Detail> : null}

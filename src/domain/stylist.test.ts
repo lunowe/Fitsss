@@ -49,6 +49,17 @@ describe("scoreFit", () => {
     expect(bad.total).toBeLessThan(60);
   });
 
+  it("sees the colour of a pattern, not only the cloth", () => {
+    const rest = [block("jeans", "black", "straight"), block("sneakers", "black", "low-top")];
+    const colorNote = (tee: Block) => scoreFit([tee, ...rest]).parts.find((p) => p.id === "color")!.note;
+    const striped = (ink: string) => block("t-shirt", "black", "regular", { pattern: "stripe", patternColor: paletteToBlockColor(ink) });
+    expect(colorNote(block("t-shirt", "black", "regular"))).toMatch(/head to toe/);
+    expect(colorNote(striped("black"))).toMatch(/head to toe/);
+    expect(colorNote(striped("red"))).toMatch(/^Red is the one loud color/);
+    const under = scoreFit([block("leather-jacket", "black", "regular"), striped("red"), ...rest]).parts.find((p) => p.id === "color")!;
+    expect(under.note).toMatch(/^Red is the one loud color/);
+  });
+
   it("notices when the outfit is too cold", () => {
     const parts = scoreFit([closet[0], closet[8], closet[9]], { weather: { ...mild, tempC: 0 } }).parts;
     expect(parts.find((p) => p.id === "weather")!.note).toMatch(/Cold/);

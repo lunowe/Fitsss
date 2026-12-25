@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { Check, ImageIcon, Send, Shuffle, SlidersHorizontal } from "lucide-react";
+import { Check, ImageIcon, Luggage, Send, Shuffle, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 import { WornMoment } from "@/components/log/WornMoment";
@@ -27,6 +27,7 @@ import {
 import { streakAfterToday, type Streak } from "@/domain/log";
 import { recordOutfitEvent } from "@/server/feedback";
 import { generateOutfits, swapSlot } from "@/server/generate";
+import { forgetWear } from "@/components/mix/session";
 import { markWorn, saveLook, undoWorn } from "@/server/looks";
 import { getWeather } from "@/server/weather";
 import type { WeekBannerData } from "@/server/week-queries";
@@ -36,7 +37,8 @@ import { PinnedRow, type PinnedBlock } from "./PinnedRow";
 import { SwapSheet } from "./SwapSheet";
 import { EMPTY_CARD_STATE, TodayOutfitCard, type OutfitCardState } from "./TodayOutfitCard";
 import { TuneSheet, type StyleOption } from "./TuneSheet";
-import { CONDITION_ICON, WeatherSheet, draftFrom, type WeatherDraft } from "./WeatherSheet";
+import { WeatherSheet, draftFrom, type WeatherDraft } from "./WeatherSheet";
+import { CONDITION_ICON } from "./conditions";
 import {
   DEFAULT_PREFS,
   getPrefs,
@@ -267,6 +269,7 @@ export function TodayScreen({
     setRewardOpen(false);
     act(async () => {
       await undoWorn(lookId);
+      forgetWear(lookId);
       patch(outfit.id, { worn: false });
       router.refresh();
     });
@@ -392,6 +395,15 @@ export function TodayScreen({
             }
             title="Copy a look from a picture"
             href="/inspo/new"
+          />
+          <Row
+            leading={
+              <RowIcon>
+                <Luggage aria-hidden />
+              </RowIcon>
+            }
+            title="Plan a trip"
+            href="/trips/new"
           />
         </InsetGroup>
         {tasteEvents >= 3 ? (

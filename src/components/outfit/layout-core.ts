@@ -1,4 +1,4 @@
-import type { Category } from "@/domain";
+import type { ArtOverride, Category } from "@/domain";
 
 /**
  * Where each piece goes in a fit. Pure numbers on a 100 × 125 sheet, so the
@@ -15,6 +15,7 @@ export interface LayoutPiece {
   category: Category;
   variant?: string | null;
   fit?: string | null;
+  drawing?: ArtOverride | null;
 }
 
 export interface Placed<T> {
@@ -30,22 +31,20 @@ export interface Placed<T> {
   z: number;
 }
 
-/** Drawn height of a piece in the main column, in sheet units. */
-const HEIGHT: Record<string, number> = {
-  "tank-top": 40,
-  "trench-coat": 66,
-  "wool-coat": 56,
-  parka: 58,
-  "rain-jacket": 54,
-  puffer: 48,
-  blazer: 50,
-  "chore-jacket": 48,
-  shorts: 32,
-  "denim-shorts": 32,
-  skirt: 52,
-  dress: 98,
-  jumpsuit: 104,
-};
+/** What the layout needs to know about a drawing. */
+export interface Shape {
+  /** Width divided by height. */
+  aspect: number;
+  /** Height in the garment kit's design units, when the drawing has them. */
+  units?: number;
+}
+
+/**
+ * Sheet units per design unit. Garments are drawn on one scale, so a maxi comes
+ * out longer than a mini and an oversized tee bigger than a fitted one.
+ */
+const SCALE = 0.27;
+/** Height of a drawing that is not on that scale: the user's own artwork. */
 const DEFAULT_HEIGHT: Record<Category, number> = {
   top: 43,
   layer: 47,
@@ -56,21 +55,21 @@ const DEFAULT_HEIGHT: Record<Category, number> = {
   accessory: 15,
 };
 /** Widest an upper piece may get before it is scaled back. */
-const MAX_WIDTH = 58;
+const MAX_WIDTH = 64;
 
 /** Accessories have wildly different shapes, so each gets its own longest side. */
 const ACCESSORY_SIZE: Record<string, number> = { bag: 28, tote: 28, scarf: 28, belt: 24, watch: 17, sunglasses: 22, cap: 27, beanie: 21 };
 
-function sizeOf(piece: LayoutPiece, aspect: number, scale: number): { w: number; h: number } {
+function sizeOf(piece: LayoutPiece, { aspect, units }: Shape, scale: number): { w: number; h: number } {
   if (piece.category === "accessory") {
     const side = (ACCESSORY_SIZE[piece.typeId] ?? 17) * scale;
     return aspect >= 1 ? { w: side, h: side / aspect } : { w: side * aspect, h: side };
   }
   if (piece.category === "footwear") {
-    const w = (aspect < 1.25 ? 24 : 31) * scale;
+    const w = 30 * scale;
     return { w, h: w / aspect };
   }
-  let h = (HEIGHT[piece.typeId] ?? DEFAULT_HEIGHT[piece.category]) * scale;
+  let h = (units ? units * SCALE : DEFAULT_HEIGHT[piece.category]) * scale;
   let w = h * aspect;
   const max = MAX_WIDTH * scale;
   if (w > max) {
@@ -81,12 +80,12 @@ function sizeOf(piece: LayoutPiece, aspect: number, scale: number): { w: number;
 }
 
 /**
- * Takes the drawings' aspect ratios as a function, so a page that ships the art
+ * Takes the drawings' shapes as a function, so a page that ships the art
  * as a sprite can compose without bundling every drawing. In the app, use
  * `layoutFit` from ./layout.
  */
-export function layoutFitWith<T extends LayoutPiece>(pieces: readonly T[], aspectOf: (piece: T) => number): Placed<T>[] {
-  const measure = (piece: T, scale = 1) => sizeOf(piece, aspectOf(piece), scale);
+export function layoutFitWith<T extends LayoutPiece>(pieces: readonly T[], shapeOf: (piece: T) => Shape): Placed<T>[] {
+  const measure = (piece: T, scale = 1) => sizeOf(piece, shapeOf(piece), scale);
   const of = (c: Category) => pieces.find((p) => p.category === c);
   const outer = of("outerwear");
   const layer = of("layer");
@@ -115,9 +114,8 @@ export function layoutFitWith<T extends LayoutPiece>(pieces: readonly T[], aspec
   const leadSize = lead ? measure(lead) : { w: 0, h: 0 };
   const bottomSize = bottom ? measure(bottom) : { w: 0, h: 0 };
   const shoeSize = shoes ? measure(shoes) : { w: 0, h: 0 };
-  // The drawn skirt has air above its waistband; the others start at the edge.
-  const tuck = lead && bottom ? (bottom.typeId === "skirt" ? 12 : 6) : 0;
-  const gap = shoes ? (full || bottom?.typeId === "skirt" ? -3 : 2.4) : 0;
+  const tuck = lead && bottom ? 6 : 0;
+  const gap = shoes ? 2.4 : 0;
   const total = leadSize.h + bottomSize.h - tuck + gap + shoeSize.h;
   const k = Math.min(1, 117 / total);
   let y = (SHEET.height - total * k) / 2;
@@ -141,7 +139,10 @@ export function layoutFitWith<T extends LayoutPiece>(pieces: readonly T[], aspec
   const rail = 77;
   let ry = lead ? out[0].y + 3 : 8;
   aside.forEach((piece, i) => {
-    const { bottom: end } = put(piece, piece.category, rail - i * 1.5, ry, 12 - i, i % 2 ? -4 : 4, aside.length > 1 ? 0.76 : 0.84);
+    const scale = aside.length > 1 ? 0.76 : 0.84;
+    // Wide cuts move in rather than run off the sheet.
+    const at = Math.min(rail - i * 1.5, SHEET.width - 2 - measure(piece, scale).w / 2);
+    const { bottom: end } = put(piece, piece.category, at, ry, 12 - i, i % 2 ? -4 : 4, scale);
     ry = end + (aside.length > 1 ? 1 : 4);
   });
 

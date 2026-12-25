@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { blocksForSlots, isOccasionId, type Block } from "@/domain";
 import { streakAfterToday, type Streak } from "@/domain/log";
+import { forgetLook, forgetWear } from "@/components/mix/session";
 import { archiveLook, markWorn, renameLook, undoWorn } from "@/server/looks";
 import type { Look } from "@/server/looks-queries";
 import { MAX_LOOK_NAME } from "@/server/looks-validate";
@@ -86,6 +87,7 @@ export function LookActions({
           toast(result.errors[0] ?? "Could not remove this look");
           return;
         }
+        forgetLook(look.id);
         setRemoveOpen(false);
         toast("Look removed");
         router.push("/looks");
@@ -135,6 +137,7 @@ export function LookActions({
             startTransition(async () => {
               try {
                 await undoWorn(look.id);
+                forgetWear(look.id);
                 setReward(null);
                 router.refresh();
               } catch {

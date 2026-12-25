@@ -9,10 +9,10 @@ import { createRequire } from "node:module";
 import { cpus } from "node:os";
 import path from "node:path";
 
-import { DEMO_ASPECTS, DEMO_CLOSET, demoMonth } from "../src/components/landing/demo";
+import { DEMO_CLOSET, DEMO_SHAPES, demoMonth } from "../src/components/landing/demo";
 import { demoTurn } from "../src/components/landing/demo-turn";
 import { layoutFit } from "../src/components/outfit/layout";
-import { garmentAspect, garmentSvg } from "../src/components/silhouettes/render";
+import { garmentShape, garmentSvg, lookOf } from "../src/components/silhouettes/render";
 import { BACKDROPS, blocksForSlots, countFits, getBackdrop, scoreFit, slotsFromBlocks, type Block, type OutfitSlots } from "../src/domain";
 import { renderSound, type CueSheet } from "./sound";
 
@@ -24,7 +24,7 @@ const OUT = path.join(HERE, "out");
 const byId = new Map(DEMO_CLOSET.map((b) => [b.id, b]));
 const draw = (block: Block, id: string) =>
   garmentSvg(
-    { ...block, color: block.color.hex, secondaryColor: block.secondaryColor?.hex },
+    lookOf(block),
     { id, strokeWidth: 0.7, attrs: 'width="100%" height="100%" style="display:block;overflow:hidden"' },
   );
 
@@ -57,12 +57,12 @@ const fits = Array.from({ length: 26 }, (_, i) => {
 
 const specimen = (typeId: string, color: string, extra: Partial<Block> = {}) => {
   const block = { ...find(typeId, color), fit: undefined, ...extra };
-  return { svg: draw(block, `s-${typeId}-${color}`), aspect: garmentAspect(typeId) };
+  return { svg: draw(block, `s-${typeId}-${color}`), aspect: garmentShape({ typeId }).aspect };
 };
 
 const DATA = {
   total: countFits(DEMO_CLOSET),
-  pieces: Object.fromEntries(DEMO_CLOSET.map((b) => [b.id, { svg: draw(b, `p-${b.id}`), aspect: DEMO_ASPECTS[b.id], category: b.category }])),
+  pieces: Object.fromEntries(DEMO_CLOSET.map((b) => [b.id, { svg: draw(b, `p-${b.id}`), aspect: DEMO_SHAPES[b.id].aspect, category: b.category }])),
   fits,
   hero: outfit("sky", ["leather-jacket", "black"], ["t-shirt", "white"], ["jeans", "denim"], ["sneakers", "red"], ["tote", "cream"]),
   takes: [

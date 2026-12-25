@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import type { Shape } from "@/components/outfit/layout-core";
 import { paperHex, type Block, type OutfitSlots } from "@/domain";
 
 import { DemoFit } from "./DemoFit";
@@ -12,7 +13,7 @@ import { Justified } from "./Justified";
  * on a demo fit and sees what the sender would see; the other votes are made
  * up and the caption says so.
  */
-export function AskFriends({ closet, aspects, slots }: { closet: Block[]; aspects: Record<string, number>; slots: OutfitSlots }) {
+export function AskFriends({ closet, shapes, slots }: { closet: Block[]; shapes: Record<string, Shape>; slots: OutfitSlots }) {
   const [vote, setVote] = useState<"wear" | "change" | null>(null);
   const wear = 5 + (vote === "wear" ? 1 : 0);
   const change = 2 + (vote === "change" ? 1 : 0);
@@ -29,7 +30,7 @@ export function AskFriends({ closet, aspects, slots }: { closet: Block[]; aspect
 
         <div className="order-2 mx-auto w-full max-w-[440px] md:order-1">
           <div className="overflow-hidden rounded-[36px] text-black" style={{ backgroundColor: paperHex("butter") }}>
-            <DemoFit closet={closet} aspects={aspects} slots={slots} className="mx-auto w-[86%] pt-2" />
+            <DemoFit closet={closet} shapes={shapes} slots={slots} className="mx-auto w-[86%] pt-2" />
             <div className="p-4 pt-2">
               <p className="text-display wear-relaxed px-1 pb-4 text-[23px]">Would you wear it?</p>
               <div className="flex gap-2.5">

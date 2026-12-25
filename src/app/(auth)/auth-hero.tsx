@@ -6,11 +6,11 @@ import { Wordmark } from "@/components/brand/Wordmark";
 import { FitSheet, type DrawablePiece } from "@/components/outfit";
 import { derive, getBackdrop, paletteToBlockColor, type BlockInput, type Pattern } from "@/domain";
 
-function piece(typeId: string, cut: string, color: string, pattern: Pattern = "solid", second?: string): DrawablePiece {
+function piece(typeId: string, cut: string, color: string, pattern: Pattern = "solid", ink?: string): DrawablePiece {
   const input: BlockInput = { typeId, color: paletteToBlockColor(color), pattern, quantity: 1 };
   const { category, label } = derive(input);
   const shaped = category === "footwear" || category === "accessory" ? { variant: cut } : { fit: cut };
-  return { ...input, ...shaped, category, label, secondaryColor: second ? paletteToBlockColor(second) : undefined };
+  return { ...input, ...shaped, category, label, patternColor: ink ? paletteToBlockColor(ink) : undefined };
 }
 
 const FITS: readonly { paper: string; pieces: DrawablePiece[] }[] = [

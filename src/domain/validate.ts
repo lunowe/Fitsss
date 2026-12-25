@@ -1,6 +1,7 @@
 import { getPieceType, isGarment } from "./catalog";
 import { getPaletteColor, normalizeHex, paletteToBlockColor } from "./colors";
 import { isMaterialId } from "./materials";
+import { cleanText, clipText } from "./text";
 import {
   COLOR_FAMILIES,
   PATTERNS,
@@ -23,7 +24,7 @@ function validateColor(raw: unknown, field: string, errors: string[]): BlockColo
   const c = raw as Record<string, unknown>;
   const hex = typeof c.hex === "string" ? normalizeHex(c.hex) : null;
   if (!hex) errors.push(`${field}.hex: expected #rrggbb`);
-  const name = typeof c.name === "string" ? c.name.trim().slice(0, 40) : "";
+  const name = typeof c.name === "string" ? clipText(c.name, 40).trim() : "";
   if (!name) errors.push(`${field}.name: required`);
   const family = c.family;
   if (typeof family !== "string" || !(COLOR_FAMILIES as readonly string[]).includes(family)) {
@@ -83,6 +84,12 @@ export function validateBlockInput(raw: unknown): ValidationResult {
   if (type && pattern !== "solid" && !type.patternOptions.includes(pattern)) {
     errors.push(`pattern: not valid for ${type.label}`);
   }
+  // A solid piece has no pattern to color: the field is dropped, not refused,
+  // so switching a piece back to solid needs no second edit.
+  const patternColor =
+    pattern === "solid" || r.patternColor === undefined || r.patternColor === null
+      ? undefined
+      : validateColor(r.patternColor, "patternColor", errors);
 
   let weight: Weight | undefined;
   if (r.weight !== undefined && r.weight !== null) {
@@ -98,8 +105,8 @@ export function validateBlockInput(raw: unknown): ValidationResult {
     else quantity = q;
   }
 
-  const nickname = typeof r.nickname === "string" && r.nickname.trim() ? r.nickname.trim().slice(0, 60) : undefined;
-  const notes = typeof r.notes === "string" && r.notes.trim() ? r.notes.trim().slice(0, 500) : undefined;
+  const nickname = typeof r.nickname === "string" && cleanText(r.nickname).trim() ? clipText(cleanText(r.nickname).trim(), 60) : undefined;
+  const notes = typeof r.notes === "string" && cleanText(r.notes).trim() ? clipText(cleanText(r.notes).trim(), 500) : undefined;
 
   if (errors.length || !type || !color) return { ok: false, errors };
 
@@ -108,6 +115,7 @@ export function validateBlockInput(raw: unknown): ValidationResult {
   if (fit) value.fit = fit;
   if (variant) value.variant = variant;
   if (material) value.material = material;
+  if (patternColor) value.patternColor = patternColor;
   if (weight) value.weight = weight;
   if (nickname) value.nickname = nickname;
   if (notes) value.notes = notes;

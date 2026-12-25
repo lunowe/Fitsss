@@ -1,23 +1,25 @@
 import "server-only";
 
-import Anthropic from "@anthropic-ai/sdk";
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { and, count, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { blocks, generations, outfitEvents, styles, tasteNotes } from "@/db/schema";
 import { outfitBlockIds, type Outfit, type WeatherSnapshot } from "@/domain";
-import { getLlmClient, isLlmConfigured, llmModel } from "@/lib/llm/client";
+import { callStructured, providerConfigured, userFacingLlmError, type StructuredErrorCode } from "@/lib/llm/provider";
 import { isUuid } from "@/lib/llm/generation-request";
+import type { LlmSettings } from "@/lib/settings/llm";
+import { getLlmSettingsForUser } from "@/server/settings-queries";
 import {
+  MAX_DISMISSED,
   MAX_LEARNED_AVOID,
+  MAX_USER_LINES,
   MAX_LINE_LENGTH,
   MIN_LINE_LENGTH,
   MAX_LEARNED_LINES,
   MAX_PROMPT_EVENTS,
+  TASTE_SYSTEM_PROMPT,
   affinitySummaryLines,
-  buildTastePrompt,
+  buildTasteUserMessage,
   computeAffinity,
-  lineId,
   makeLine,
   mockTasteLines,
   mergeLines,
@@ -30,6 +32,7 @@ import {
   type TasteEventForPrompt,
   type TasteLine,
   type TasteProfile,
+  refreshCandidates,
 } from "@/lib/taste";
 import { consumeQuota } from "@/server/usage";
 
@@ -56,13 +59,20 @@ export const REFRESH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 /** A refresh that has not reported back after this long is taken for dead. */
 const REFRESH_CLAIM_MS = 2 * 60 * 1000;
 
-/** Notes in the person's own words, likes and avoids together, per scope. */
-export const MAX_USER_LINES = 30;
-
 const MAX_TOKENS = 2000;
 const OVERALL = "__overall__";
 
-export type TasteRefreshErrorCode = "not-configured" | "too-few-events" | "llm" | "busy" | "quota";
+/** A style id as stored (lowercase), or null for the overall scope. */
+function scopeOf(styleId: unknown): string | null {
+  return isUuid(styleId) ? styleId.toLowerCase() : null;
+}
+
+/** Deleted styles are archived; their scope takes no new notes. */
+function isActiveStyle(ctx: TasteContext, styleId: string): boolean {
+  return ctx.activeStyles.some((style) => style.id === styleId);
+}
+
+export type TasteRefreshErrorCode = "not-configured" | "too-few-events" | "llm" | "busy" | "quota" | "not-found";
 
 export type TasteRefreshResult =
   | { ok: true; profile: TasteProfile }
@@ -82,6 +92,8 @@ interface TasteEventRow extends OutfitEventLike {
 interface NotesRow {
   lines: TasteLine[];
   avoid: TasteLine[];
+  /** Learned lines the person deleted; see `refreshCandidates`. */
+  dismissed: TasteLine[];
   eventCount: number;
   lastRefreshedAt: Date | null;
 }
@@ -136,6 +148,7 @@ async function loadTasteContext(userId: string): Promise<TasteContext> {
         styleId: tasteNotes.styleId,
         lines: tasteNotes.lines,
         avoid: tasteNotes.avoid,
+        dismissed: tasteNotes.dismissed,
         eventCount: tasteNotes.eventCount,
         lastRefreshedAt: tasteNotes.lastRefreshedAt,
       })
@@ -172,6 +185,7 @@ async function loadTasteContext(userId: string): Promise<TasteContext> {
     notes.set(row.styleId ?? OVERALL, {
       lines: parseTasteLines(row.lines),
       avoid: parseTasteLines(row.avoid),
+      dismissed: parseTasteLines(row.dismissed),
       eventCount: row.eventCount,
       lastRefreshedAt: row.lastRefreshedAt,
     });
@@ -197,7 +211,7 @@ async function loadTasteContext(userId: string): Promise<TasteContext> {
 /* Assembling a profile                                                */
 /* ------------------------------------------------------------------ */
 
-const EMPTY_NOTES: NotesRow = { lines: [], avoid: [], eventCount: 0, lastRefreshedAt: null };
+const EMPTY_NOTES: NotesRow = { lines: [], avoid: [], dismissed: [], eventCount: 0, lastRefreshedAt: null };
 
 function scopedEvents(ctx: TasteContext, styleId: string | null): TasteEventRow[] {
   if (!styleId) return ctx.events;
@@ -236,7 +250,7 @@ export async function getTasteCountsForUser(
   userId: string,
   styleId: string | null,
 ): Promise<{ events: number; lines: number }> {
-  const scope = isUuid(styleId) ? styleId : null;
+  const scope = scopeOf(styleId);
   const [events, [notes]] = await Promise.all([
     countEvents(userId, scope),
     db
@@ -255,7 +269,7 @@ export async function getTasteProfileForUser(
   styleId: string | null,
 ): Promise<TasteProfile> {
   const ctx = await loadTasteContext(userId);
-  return profileFrom(ctx, isUuid(styleId) ? styleId : null);
+  return profileFrom(ctx, scopeOf(styleId));
 }
 
 export async function getTasteOverviewForUser(userId: string): Promise<{
@@ -314,7 +328,7 @@ export async function tasteNotesForPrompt(
 ): Promise<string | undefined> {
   try {
     const ctx = await loadTasteContext(userId);
-    return renderTasteNotes(ctx, isUuid(styleId) ? styleId : null);
+    return renderTasteNotes(ctx, scopeOf(styleId));
   } catch (error) {
     console.warn("[taste] could not load taste notes for the prompt:", error);
     return undefined;
@@ -328,6 +342,7 @@ export async function tasteNotesForPrompt(
 interface NotesPatch {
   lines?: TasteLine[];
   avoid?: TasteLine[];
+  dismissed?: TasteLine[];
   eventCount?: number;
   lastRefreshedAt?: Date;
   model?: string;
@@ -340,44 +355,82 @@ function scopeWhere(userId: string, styleId: string | null) {
   );
 }
 
-/** The conflict is on an expression index, which drizzle cannot name; any conflict means the row is there. */
-async function ensureNotes(userId: string, styleId: string | null): Promise<void> {
-  await db.insert(tasteNotes).values({ userId, styleId }).onConflictDoNothing();
-}
-
 /**
- * Changes the stored notes with the row locked, so that `edit` always starts
- * from what is there now and two writers never undo each other.
+ * Read-modify-write of one scope's notes, holding a lock on that scope.
+ * `change` sees the notes as they are now (not as they were when the caller
+ * started), so a line added while a refresh waits on the model survives the
+ * refresh's write, and two adds both land. It returns the patch, or null to
+ * leave the notes alone, or a string to refuse. Answers with the notes as
+ * stored afterwards.
+ *
+ * Upserts by hand: Drizzle cannot name the `coalesce(style_id, …)` unique
+ * index as a conflict target, and under the lock nothing can insert between
+ * the update and the insert anyway.
  */
-async function editNotes(
+async function changeNotes(
   userId: string,
   styleId: string | null,
-  edit: (current: Pick<NotesRow, "lines" | "avoid">) => NotesPatch | { errors: string[] },
-): Promise<{ ok: true; lines: TasteLine[]; avoid: TasteLine[] } | { ok: false; errors: string[] }> {
-  await ensureNotes(userId, styleId);
+  change: (current: NotesRow) => NotesPatch | null | string,
+): Promise<{ ok: true; notes: NotesRow } | { ok: false; error: string }> {
   return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`taste:${userId}:${styleId ?? OVERALL}`}))`);
     const [row] = await tx
-      .select({ lines: tasteNotes.lines, avoid: tasteNotes.avoid })
+      .select({
+        lines: tasteNotes.lines,
+        avoid: tasteNotes.avoid,
+        dismissed: tasteNotes.dismissed,
+        eventCount: tasteNotes.eventCount,
+        lastRefreshedAt: tasteNotes.lastRefreshedAt,
+      })
       .from(tasteNotes)
       .where(scopeWhere(userId, styleId))
-      .for("update");
-    // The style, and its notes with it, was deleted in between.
-    if (!row) return { ok: false, errors: ["That style is gone."] };
+      .limit(1);
+    const current: NotesRow = row
+      ? {
+          lines: parseTasteLines(row.lines),
+          avoid: parseTasteLines(row.avoid),
+          dismissed: parseTasteLines(row.dismissed),
+          eventCount: row.eventCount,
+          lastRefreshedAt: row.lastRefreshedAt,
+        }
+      : EMPTY_NOTES;
 
-    const current = { lines: parseTasteLines(row.lines), avoid: parseTasteLines(row.avoid) };
-    const patch = edit(current);
-    if ("errors" in patch) return { ok: false, errors: patch.errors };
-    await tx
-      .update(tasteNotes)
-      .set({ ...patch, updatedAt: new Date() })
-      .where(scopeWhere(userId, styleId));
-    return { ok: true, lines: patch.lines ?? current.lines, avoid: patch.avoid ?? current.avoid };
+    const patch = change(current);
+    if (typeof patch === "string") return { ok: false, error: patch };
+    if (patch === null) return { ok: true, notes: current };
+
+    const now = new Date();
+    if (row) {
+      await tx.update(tasteNotes).set({ ...patch, updatedAt: now }).where(scopeWhere(userId, styleId));
+    } else {
+      await tx.insert(tasteNotes).values({
+        userId,
+        styleId,
+        lines: patch.lines ?? [],
+        avoid: patch.avoid ?? [],
+        dismissed: patch.dismissed ?? [],
+        eventCount: patch.eventCount ?? 0,
+        lastRefreshedAt: patch.lastRefreshedAt ?? null,
+        model: patch.model ?? null,
+      });
+    }
+    return {
+      ok: true,
+      notes: {
+        lines: patch.lines ?? current.lines,
+        avoid: patch.avoid ?? current.avoid,
+        dismissed: patch.dismissed ?? current.dismissed,
+        eventCount: patch.eventCount ?? current.eventCount,
+        lastRefreshedAt: patch.lastRefreshedAt ?? current.lastRefreshedAt,
+      },
+    };
   });
 }
 
-/** Marks a refresh as running. Null when another one already is. */
+/** Marks a refresh as running. Null when another process already runs one. */
 async function claimRefresh(userId: string, styleId: string | null): Promise<Date | null> {
-  await ensureNotes(userId, styleId);
+  // The conflict is on an expression index, which drizzle cannot name; any conflict means the row is there.
+  await db.insert(tasteNotes).values({ userId, styleId }).onConflictDoNothing();
   const now = new Date();
   const [claimed] = await db
     .update(tasteNotes)
@@ -407,23 +460,9 @@ async function releaseRefresh(userId: string, styleId: string | null, claim: Dat
 /* Refresh                                                             */
 /* ------------------------------------------------------------------ */
 
-function describeLlmError(error: unknown): { error: string; code: TasteRefreshErrorCode } {
-  if (error instanceof Anthropic.AuthenticationError) {
-    return {
-      code: "not-configured",
-      error: "This is unavailable right now. Try again later.",
-    };
-  }
-  if (error instanceof Anthropic.RateLimitError) {
-    return { code: "llm", error: "Rate limited right now. Try again in a moment." };
-  }
-  if (error instanceof Anthropic.APIConnectionError) {
-    return { code: "llm", error: "This is unavailable right now. Try again in a moment." };
-  }
-  if (error instanceof Anthropic.APIError) {
-    return { code: "llm", error: "Something went wrong on our side. Try again in a moment." };
-  }
-  return { code: "llm", error: "Could not update your taste notes. Try again." };
+/** Provider codes, narrowed to the two this screen distinguishes. */
+function toTasteCode(code: StructuredErrorCode): TasteRefreshErrorCode {
+  return code === "not-configured" ? "not-configured" : "llm";
 }
 
 /** Labels in display order for one event's outfit. */
@@ -448,14 +487,29 @@ export async function refreshTasteNotesForUser(
   userId: string,
   styleId: string | null,
 ): Promise<TasteRefreshResult> {
-  const mock = process.env.LLM_MOCK === "1";
-  const scope = isUuid(styleId) ? styleId : null;
+  // A refresh asked for while one is waiting on the model (the button
+  // pressed twice, the background refresh after an event) shares its answer.
+  const scope = scopeOf(styleId);
+  const key = `${userId}:${scope ?? OVERALL}`;
+  const running = refreshing.get(key);
+  if (running) return running;
+  const refresh = startRefresh(userId, scope).finally(() => refreshing.delete(key));
+  refreshing.set(key, refresh);
+  return refresh;
+}
+
+/** Refreshes in progress in this process, by user and scope. */
+const refreshing = new Map<string, Promise<TasteRefreshResult>>();
+
+async function startRefresh(userId: string, scope: string | null): Promise<TasteRefreshResult> {
+  const llm = await getLlmSettingsForUser(userId);
+  const mock = llm.provider === "mock";
 
   // Taken before the events are read: whatever arrives from here on is new.
   const refreshedAt = new Date();
   const ctx = await loadTasteContext(userId);
-  if (scope && !ctx.styleById.has(scope)) {
-    return { ok: false, code: "too-few-events", error: "That style is gone." };
+  if (scope && !isActiveStyle(ctx, scope)) {
+    return { ok: false, code: "not-found", error: "That style is gone." };
   }
 
   const inScope = scopedEvents(ctx, scope);
@@ -470,12 +524,8 @@ export async function refreshTasteNotesForUser(
     };
   }
 
-  if (!mock && !isLlmConfigured()) {
-    return {
-      ok: false,
-      code: "not-configured",
-      error: "Learning your taste is unavailable right now.",
-    };
+  if (!mock && !providerConfigured(llm).ok) {
+    return { ok: false, code: "not-configured", error: "Learning your taste is unavailable right now." };
   }
 
   const claim = await claimRefresh(userId, scope);
@@ -483,7 +533,7 @@ export async function refreshTasteNotesForUser(
     return { ok: false, code: "busy", error: "Your notes are being updated right now. Look again in a moment." };
   }
   try {
-    return await runRefresh(userId, scope, ctx, inScope, refreshedAt, mock);
+    return await runRefresh(userId, scope, ctx, inScope, refreshedAt, llm);
   } finally {
     await releaseRefresh(userId, scope, claim);
   }
@@ -495,8 +545,9 @@ async function runRefresh(
   ctx: TasteContext,
   inScope: TasteEventRow[],
   refreshedAt: Date,
-  mock: boolean,
+  llm: LlmSettings,
 ): Promise<TasteRefreshResult> {
+  const mock = llm.provider === "mock";
   const existing = ctx.notes.get(scope ?? OVERALL) ?? EMPTY_NOTES;
   const labels = new Map(ctx.blocks.map((b) => [b.id, b.label]));
   const aff = computeAffinity(ctx.events, { styleId: scope });
@@ -512,71 +563,70 @@ async function runRefresh(
     const quota = await consumeQuota(userId, "taste");
     if (!quota.ok) return { ok: false, code: "quota", error: quota.error };
 
-    model = llmModel();
     const style = scope ? ctx.styleById.get(scope) : undefined;
-    const prompt = buildTastePrompt({
+    const user = buildTasteUserMessage({
       scope: style ? { styleName: style.name, styleDescription: style.description } : null,
       learned: existing.lines.filter((line) => line.source === "learned"),
       learnedAvoid: existing.avoid.filter((line) => line.source === "learned"),
       userLines: existing.lines.filter((line) => line.source === "user"),
       userAvoid: existing.avoid.filter((line) => line.source === "user"),
+      dismissed: existing.dismissed,
       affinity: summary,
       events: promptEvents(inScope, labels),
     });
 
-    let message;
-    try {
-      message = await getLlmClient().messages.parse({
-        model,
-        max_tokens: MAX_TOKENS,
-        thinking: { type: "adaptive" },
-        output_config: {
-          effort: "low",
-          format: zodOutputFormat(tasteOutputSchema),
-        },
-        system: prompt.system,
-        messages: [{ role: "user", content: prompt.user }],
-      });
-    } catch (error) {
-      return { ok: false, ...describeLlmError(error) };
+    const answer = await callStructured(
+      {
+        task: "taste",
+        system: TASTE_SYSTEM_PROMPT,
+        user,
+        schema: tasteOutputSchema,
+        schemaName: "taste_profile",
+        maxTokens: MAX_TOKENS,
+        // Summarising a list of events is not the expensive kind of thinking.
+        effort: "low",
+      },
+      llm,
+    );
+
+    if (!answer.ok) {
+      return { ok: false, code: toTasteCode(answer.code), error: userFacingLlmError(answer) };
     }
 
-    if (message.stop_reason === "refusal") {
-      return { ok: false, code: "llm", error: "The summarizer declined this request." };
-    }
-    const parsed = message.parsed_output;
-    if (!parsed) {
-      return { ok: false, code: "llm", error: "The summarizer returned nothing usable. Try again." };
-    }
-    produced = { lines: parsed.lines, avoid: parsed.avoid };
+    model = answer.model;
+    produced = { lines: answer.value.lines, avoid: answer.value.avoid };
   }
 
   const nowIso = refreshedAt.toISOString();
   const eventCount = ctx.totals.get(scope ?? OVERALL) ?? inScope.length;
-  const known = [...existing.lines, ...existing.avoid].map((line) => line.id);
-
-  // The model call took a while. Merge into the notes as they are now, and do
-  // not bring back a line the person removed in the meantime.
-  const saved = await editNotes(userId, scope, (current) => {
-    const present = new Set([...current.lines, ...current.avoid].map((line) => line.id));
-    const removed = new Set(known.filter((id) => !present.has(id)));
-    const keep = (line: { text: string }) => !removed.has(lineId(line.text));
-    return {
-      lines: mergeLines(current.lines, produced.lines.filter(keep), nowIso, MAX_LEARNED_LINES),
-      avoid: mergeLines(current.avoid, produced.avoid.filter(keep), nowIso, MAX_LEARNED_AVOID),
-      eventCount,
-      lastRefreshedAt: refreshedAt,
-      model,
-    };
+  // Merged into the notes as they are now: the person may have added or
+  // removed a line while the model was thinking.
+  const written = await changeNotes(userId, scope, (current) => {
+    const before = [...existing.lines, ...existing.avoid];
+    const now = [...current.lines, ...current.avoid];
+    const dismissed = current.dismissed;
+    const lines = mergeLines(
+      current.lines,
+      refreshCandidates(produced.lines, before, now, { dismissed }),
+      nowIso,
+      MAX_LEARNED_LINES,
+    );
+    const avoid = mergeLines(
+      current.avoid,
+      refreshCandidates(produced.avoid, before, now, { dismissed, taken: lines }),
+      nowIso,
+      MAX_LEARNED_AVOID,
+    );
+    return { lines, avoid, eventCount, lastRefreshedAt: refreshedAt, model };
   });
-  if (!saved.ok) return { ok: false, code: "too-few-events", error: saved.errors[0] };
+  if (!written.ok) return { ok: false, code: "llm", error: written.error };
 
   return {
     ok: true,
     profile: {
       styleId: scope,
-      lines: saved.lines,
-      avoid: saved.avoid,
+      lines: written.notes.lines,
+      avoid: written.notes.avoid,
       eventCount,
       totalEvents: eventCount,
       lastRefreshedAt: nowIso,
@@ -594,7 +644,7 @@ export async function maybeRefreshTasteNotesForUser(
   userId: string,
   styleId: string | null,
 ): Promise<boolean> {
-  const scope = isUuid(styleId) ? styleId : null;
+  const scope = scopeOf(styleId);
   const [notes] = await db
     .select({ lastRefreshedAt: tasteNotes.lastRefreshedAt })
     .from(tasteNotes)
@@ -629,22 +679,11 @@ export async function refreshTasteAfterEvent(userId: string, styleId: string | n
 /* User-stated lines                                                   */
 /* ------------------------------------------------------------------ */
 
-/** The profile as it looks with notes that were just written. */
-function withNotes(
-  ctx: TasteContext,
-  scope: string | null,
-  notes: Pick<NotesRow, "lines" | "avoid">,
-): TasteProfile {
-  const key = scope ?? OVERALL;
-  ctx.notes.set(key, { ...(ctx.notes.get(key) ?? EMPTY_NOTES), lines: notes.lines, avoid: notes.avoid });
-  return profileFrom(ctx, scope);
-}
-
 export async function addTasteLineForUser(
   userId: string,
   input: { styleId: string | null; text: string; kind: "like" | "avoid" },
 ): Promise<TasteLineResult> {
-  const scope = isUuid(input?.styleId) ? input.styleId : null;
+  const scope = scopeOf(input?.styleId);
   const kind = input?.kind === "avoid" ? "avoid" : "like";
   const text = normalizeLineText(input?.text);
   if (!text) {
@@ -655,38 +694,65 @@ export async function addTasteLineForUser(
   }
 
   const ctx = await loadTasteContext(userId);
-  if (scope && !ctx.styleById.has(scope)) return { ok: false, errors: ["That style is gone."] };
+  if (scope && !isActiveStyle(ctx, scope)) return { ok: false, errors: ["That style is gone."] };
 
   const line = makeLine(text, "user", undefined, new Date().toISOString());
-  const saved = await editNotes(userId, scope, ({ lines, avoid }) => {
-    const list = kind === "avoid" ? avoid : lines;
-    if (list.some((l) => l.id === line.id)) return { errors: ["That is already in your notes."] };
-    if ([...lines, ...avoid].filter((l) => l.source === "user").length >= MAX_USER_LINES) {
-      return { errors: [`That is ${MAX_USER_LINES} notes already. Remove one to add another.`] };
+  const written = await changeNotes(userId, scope, (current) => {
+    const list = kind === "avoid" ? current.avoid : current.lines;
+    const other = kind === "avoid" ? current.lines : current.avoid;
+    if (list.some((l) => l.id === line.id)) return "That is already in your notes.";
+    // One id in both lists would make deleting one delete both, and a like
+    // that is also an avoid tells the stylist nothing.
+    if (other.some((l) => l.id === line.id)) {
+      return kind === "avoid"
+        ? "That is in your likes. Delete it there first."
+        : "That is in what to avoid. Delete it there first.";
     }
-    return kind === "avoid" ? { avoid: [line, ...avoid] } : { lines: [line, ...lines] };
+    if (list.filter((l) => l.source === "user").length >= MAX_USER_LINES) {
+      return `You have ${MAX_USER_LINES} of your own lines here. Delete one first.`;
+    }
+    return kind === "avoid" ? { avoid: [line, ...list] } : { lines: [line, ...list] };
   });
-  return saved.ok ? { ok: true, profile: withNotes(ctx, scope, saved) } : saved;
+  if (!written.ok) return { ok: false, errors: [written.error] };
+
+  ctx.notes.set(scope ?? OVERALL, written.notes);
+  return { ok: true, profile: profileFrom(ctx, scope) };
 }
 
+/**
+ * Removes a line from either list. A line that is already gone counts as
+ * removed: the notes come back as they are.
+ */
 export async function removeTasteLineForUser(
   userId: string,
   input: { styleId: string | null; lineId: string },
 ): Promise<TasteLineResult> {
-  const scope = isUuid(input?.styleId) ? input.styleId : null;
-  const removeId = typeof input?.lineId === "string" ? input.lineId.trim() : "";
-  if (!removeId) return { ok: false, errors: ["Nothing to remove."] };
+  const scope = scopeOf(input?.styleId);
+  const lineId = typeof input?.lineId === "string" ? input.lineId.trim() : "";
+  if (!lineId) return { ok: false, errors: ["Nothing to remove."] };
 
   const ctx = await loadTasteContext(userId);
-  if (scope && !ctx.styleById.has(scope)) return { ok: false, errors: ["That style is gone."] };
-
-  const saved = await editNotes(userId, scope, (current) => {
-    const lines = current.lines.filter((line) => line.id !== removeId);
-    const avoid = current.avoid.filter((line) => line.id !== removeId);
-    if (lines.length === current.lines.length && avoid.length === current.avoid.length) {
-      return { errors: ["That note is already gone."] };
-    }
-    return { lines, avoid };
+  const written = await changeNotes(userId, scope, (current) => {
+    const removed = [...current.lines, ...current.avoid].filter((line) => line.id === lineId);
+    if (removed.length === 0) return null;
+    // A learned line deleted is a learned line that was wrong: remembered,
+    // so the next refresh does not write it back.
+    const learned = removed.filter((line) => line.source === "learned");
+    return {
+      lines: current.lines.filter((line) => line.id !== lineId),
+      avoid: current.avoid.filter((line) => line.id !== lineId),
+      ...(learned.length
+        ? {
+            dismissed: [...learned, ...current.dismissed.filter((line) => line.id !== lineId)].slice(
+              0,
+              MAX_DISMISSED,
+            ),
+          }
+        : {}),
+    };
   });
-  return saved.ok ? { ok: true, profile: withNotes(ctx, scope, saved) } : saved;
+  if (!written.ok) return { ok: false, errors: [written.error] };
+
+  ctx.notes.set(scope ?? OVERALL, written.notes);
+  return { ok: true, profile: profileFrom(ctx, scope) };
 }

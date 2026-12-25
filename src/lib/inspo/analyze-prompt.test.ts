@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PALETTE } from "@/domain";
+import { PALETTE, inspirationForPrompt } from "@/domain";
 import {
   INSPO_SYSTEM_PROMPT,
   MAX_INSPO_PIECES,
@@ -59,6 +59,24 @@ describe("nearestPaletteId", () => {
 });
 
 describe("normalizeAnalysis", () => {
+  it("keeps the colour of a pattern apart from the colour of trims, and tells the stylist", () => {
+    const analysis = normalizeAnalysis(
+      {
+        summary: "A striped tee.",
+        pieces: [
+          piece({ pattern: "stripe", patternColorName: "Red", patternColorHex: "#c8322b" }),
+          piece({ pattern: "solid", patternColorName: "Red", patternColorHex: "#c8322b", secondaryColorName: "Navy", secondaryColorHex: "#1f2a44" }),
+        ],
+      },
+      "m",
+    );
+    expect(analysis.pieces.map((p) => [p.patternColor?.name, p.secondaryColor?.name])).toEqual([
+      ["Red", undefined],
+      [undefined, "Navy"],
+    ]);
+    expect(inspirationForPrompt(analysis)).toContain("stripe t shirt with a red pattern");
+  });
+
   it("keeps a well-formed piece and fills in the derived fields", () => {
     const analysis = normalizeAnalysis(
       {

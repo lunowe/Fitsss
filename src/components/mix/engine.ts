@@ -1,6 +1,6 @@
 import type { Block } from "@/domain";
 
-import { BODY, OPEN_BY, drawingOf, figureOf, opensAtFront, worn, type Figure } from "./figure";
+import { BODY, OPEN_BY, drawingOf, figureOf, opensAtFront, type Figure } from "./figure";
 import { REELS, piecesOf, type Mix, type Rails, type ReelId } from "./pick";
 import { Reel, isStill, spring, stepSpring, type Spring } from "./reel";
 
@@ -94,7 +94,7 @@ export class MixEngine {
       bottom: new Reel(rails.bottom.length, mix.bottom),
       shoes: new Reel(rails.shoes.length, mix.shoes),
     };
-    this.longest = [...rails.bottom].sort((a, b) => worn(drawingOf(b)) - worn(drawingOf(a)))[0];
+    this.longest = [...rails.bottom].sort((a, b) => drawingOf(b).h - drawingOf(a).h)[0];
     const lone = (id: ReelId) => spring(rails[id].length < 2 ? 1 : 0);
     this.solo = { jacket: lone("jacket"), upper: lone("upper"), bottom: lone("bottom"), shoes: lone("shoes") };
     this.figure = this.measureFigure();

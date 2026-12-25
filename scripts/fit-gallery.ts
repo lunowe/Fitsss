@@ -3,7 +3,7 @@
  * collage and the stylist by eye: `pnpm tsx scripts/fit-gallery.ts out.html`.
  */
 import { writeFileSync } from "node:fs";
-import { garmentSvg } from "../src/components/silhouettes/render";
+import { garmentSvg, lookOf } from "../src/components/silhouettes/render";
 import { SHEET, layoutFit } from "../src/components/outfit/layout";
 import {
   backdropFor, blocksForSlots, composeOutfits, derive, paletteToBlockColor, validateBlockInput,
@@ -22,7 +22,7 @@ const rows: [string, string, string, string?, string?][] = [
 ];
 const garment = (t: string) => !["sneakers", "boots", "loafers", "cap", "beanie", "scarf", "tote", "bag", "sunglasses", "belt"].includes(t);
 const closet: Block[] = rows.map(([typeId, color, shape, pattern = "solid", second], i) => {
-  const input = validateBlockInput({ typeId, color: paletteToBlockColor(color), pattern, quantity: 1, ...(second ? { secondaryColor: paletteToBlockColor(second) } : {}), ...(garment(typeId) ? { fit: shape } : { variant: shape }) });
+  const input = validateBlockInput({ typeId, color: paletteToBlockColor(color), pattern, quantity: 1, ...(second ? { patternColor: paletteToBlockColor(second) } : {}), ...(garment(typeId) ? { fit: shape } : { variant: shape }) });
   if (!input.ok) throw new Error(`${typeId}: ${input.errors}`);
   return { ...input.value, ...derive(input.value), id: `b${i}`, userId: "u", createdAt: new Date(0), updatedAt: new Date(0), archivedAt: null };
 });
@@ -34,7 +34,7 @@ const cards = weathers.flatMap((weather, w) =>
     const pieces = blocksForSlots(o.slots, byId);
     const paper = backdropFor(pieces.filter((p) => p.category !== "accessory").map((p) => p.color.hex), pieces.map((p) => p.label).join("|"));
     const items = layoutFit(pieces).map(({ piece, x, y, w, h, rotate, z }) =>
-      `<div style="position:absolute;left:${x}%;top:${(y / SHEET.height) * 100}%;width:${w}%;height:${(h / SHEET.height) * 100}%;rotate:${rotate}deg;z-index:${z}">${garmentSvg({ ...piece, color: piece.color.hex, secondaryColor: piece.secondaryColor?.hex }, { id: `p${uid++}`, attrs: 'width="100%" height="100%"' })}</div>`).join("");
+      `<div style="position:absolute;left:${x}%;top:${(y / SHEET.height) * 100}%;width:${w}%;height:${(h / SHEET.height) * 100}%;rotate:${rotate}deg;z-index:${z}">${garmentSvg(lookOf(piece), { id: `p${uid++}`, attrs: 'width="100%" height="100%"' })}</div>`).join("");
     return `<div><div style="position:relative;aspect-ratio:4/5;background:${paper.hex};border-radius:24px;overflow:hidden">${items}</div><p><b>${o.score.total}</b> ${o.name} (${weather.tempC}°)<br><small>${o.why} ${o.tip ?? ""}</small></p></div>`;
   }));
 writeFileSync(process.argv[2] ?? "gallery.html", `<body style="font:13px sans-serif;margin:16px"><div style="display:grid;grid-template-columns:repeat(6,1fr);gap:14px">${cards.join("")}</div>`);

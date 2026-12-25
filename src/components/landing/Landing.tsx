@@ -3,7 +3,7 @@ import Link from "next/link";
 import { countFits, paperHex } from "@/domain";
 
 import { AskFriends } from "./AskFriends";
-import { DEMO_ASPECTS, DEMO_CLOSET, DEMO_SPRITE, demoMonth } from "./demo";
+import { DEMO_SHAPES, DEMO_CLOSET, DEMO_SPRITE, demoMonth } from "./demo";
 import { demoTurn } from "./demo-turn";
 import { DemoFit } from "./DemoFit";
 import { Justified } from "./Justified";
@@ -23,9 +23,9 @@ export function Landing() {
       {/* Zero-size rather than hidden: display:none would also disable the patterns inside. */}
       <svg width="0" height="0" className="absolute" aria-hidden dangerouslySetInnerHTML={{ __html: DEMO_SPRITE }} />
 
-      <Playground closet={DEMO_CLOSET} aspects={DEMO_ASPECTS} first={demoTurn(DEMO_CLOSET, 0)} />
-      <Multiplier closet={DEMO_CLOSET} aspects={DEMO_ASPECTS} />
-      <AskFriends closet={DEMO_CLOSET} aspects={DEMO_ASPECTS} slots={demoTurn(DEMO_CLOSET, 5).slots} />
+      <Playground closet={DEMO_CLOSET} shapes={DEMO_SHAPES} first={demoTurn(DEMO_CLOSET, 0)} />
+      <Multiplier closet={DEMO_CLOSET} shapes={DEMO_SHAPES} />
+      <AskFriends closet={DEMO_CLOSET} shapes={DEMO_SHAPES} slots={demoTurn(DEMO_CLOSET, 5).slots} />
 
       <section className="bg-black text-white">
         <div className="mx-auto grid max-w-[1240px] items-end gap-x-20 gap-y-5 px-5 pb-10 pt-20 md:grid-cols-2 md:px-10 md:pb-14 md:pt-32">
@@ -37,7 +37,7 @@ export function Landing() {
         <div className="grid grid-cols-7">
           {month.map(({ slots, paper }, i) => (
             <div key={i} className="px-[8%] py-[6%]" style={{ backgroundColor: paper }}>
-              <DemoFit closet={DEMO_CLOSET} aspects={DEMO_ASPECTS} slots={slots} />
+              <DemoFit closet={DEMO_CLOSET} shapes={DEMO_SHAPES} slots={slots} />
             </div>
           ))}
         </div>

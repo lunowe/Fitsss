@@ -5,18 +5,20 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search, X } from "lucide-react";
 
 import { Chip, ChipRow, InsetGroup, LargeTitleHeader, Row } from "@/components/shell";
-import { CATEGORIES, CATEGORY_LABELS, countFits, type Block, type Category } from "@/domain";
+import { categoryIdOf, countFits, getPieceType, listCategories, type Block } from "@/domain";
 
 import { BlockTile } from "./BlockTile";
 import { GroupTitle } from "./GroupTitle";
 import { count } from "./labels";
 import { matchesSearch } from "./search";
 
-const ORDER = new Map(CATEGORIES.map((category, index) => [category, index]));
-
-/** Category order from CATEGORIES, newest first inside a category (query order). */
-function sortByCategory(blocks: Block[]): Block[] {
-  return [...blocks].sort((a, b) => (ORDER.get(a.category) ?? 99) - (ORDER.get(b.category) ?? 99));
+/**
+ * The category a piece is filed under: its type's own category, which may be
+ * one the user added. Falls back to the stored role for a type that is gone.
+ */
+function categoryOf(block: Block): string {
+  const type = getPieceType(block.typeId);
+  return type ? categoryIdOf(type) : block.category;
 }
 
 /**
@@ -31,29 +33,36 @@ export function ClosetBrowser({ blocks, archivedCount }: { blocks: Block[]; arch
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
 
-  const counts = new Map<Category, number>();
-  for (const block of blocks) counts.set(block.category, (counts.get(block.category) ?? 0) + block.quantity);
+  const categories = listCategories();
+  const order = new Map(categories.map((category, index) => [category.id, index]));
+  const labelOf = (id: string) => categories.find((category) => category.id === id)?.label ?? id;
+
+  const counts = new Map<string, number>();
+  for (const block of blocks) counts.set(categoryOf(block), (counts.get(categoryOf(block)) ?? 0) + block.quantity);
 
   const requested = searchParams.get("c");
-  const present = CATEGORIES.filter((category) => (counts.get(category) ?? 0) > 0);
-  const active: Category | "all" = requested && present.includes(requested as Category) ? (requested as Category) : "all";
+  const present = categories.filter((category) => (counts.get(category.id) ?? 0) > 0);
+  const active = requested && present.some((category) => category.id === requested) ? requested : "all";
 
   const total = blocks.reduce((sum, block) => sum + block.quantity, 0);
 
   const fits = countFits(blocks);
 
   const trimmed = query.trim();
-  const scoped = active === "all" ? blocks : blocks.filter((block) => block.category === active);
-  const matches = sortByCategory(trimmed ? scoped.filter((block) => matchesSearch(block, trimmed)) : scoped);
+  const scoped = active === "all" ? blocks : blocks.filter((block) => categoryOf(block) === active);
+  // Catalog order, newest first inside a category (query order).
+  const matches = [...(trimmed ? scoped.filter((block) => matchesSearch(block, trimmed)) : scoped)].sort(
+    (a, b) => (order.get(categoryOf(a)) ?? 99) - (order.get(categoryOf(b)) ?? 99),
+  );
 
-  const groups: { category: Category; items: Block[] }[] = [];
+  const groups: { category: string; items: Block[] }[] = [];
   for (const block of matches) {
     const last = groups.at(-1);
-    if (last && last.category === block.category) last.items.push(block);
-    else groups.push({ category: block.category, items: [block] });
+    if (last && last.category === categoryOf(block)) last.items.push(block);
+    else groups.push({ category: categoryOf(block), items: [block] });
   }
 
-  function selectCategory(category: Category | "all") {
+  function selectCategory(category: string) {
     const next = category === "all" ? pathname : `${pathname}?c=${category}`;
     router.replace(next, { scroll: false });
   }
@@ -84,10 +93,10 @@ export function ClosetBrowser({ blocks, archivedCount }: { blocks: Block[]; arch
           <Chip selected={active === "all"} onClick={() => selectCategory("all")}>
             All
           </Chip>
-          {present.map((category) => (
-            <Chip key={category} selected={active === category} onClick={() => selectCategory(category)}>
-              {CATEGORY_LABELS[category]}
-              <span className="tabular-nums opacity-70">{counts.get(category)}</span>
+          {present.map(({ id, label }) => (
+            <Chip key={id} selected={active === id} onClick={() => selectCategory(id)}>
+              {label}
+              <span className="tabular-nums opacity-70">{counts.get(id)}</span>
             </Chip>
           ))}
         </ChipRow>
@@ -127,7 +136,7 @@ export function ClosetBrowser({ blocks, archivedCount }: { blocks: Block[]; arch
         <div className="px-8 py-14 text-center text-callout text-label-2">
           <p>
             {trimmed
-              ? `Nothing matches “${trimmed}”${active === "all" ? "" : ` in ${CATEGORY_LABELS[active].toLowerCase()}`}.`
+              ? `Nothing matches “${trimmed}”${active === "all" ? "" : ` in ${labelOf(active).toLowerCase()}`}.`
               : "Nothing here yet."}
           </p>
           {trimmed && active !== "all" ? (
@@ -140,7 +149,7 @@ export function ClosetBrowser({ blocks, archivedCount }: { blocks: Block[]; arch
         <div className="space-y-7">
           {groups.map((group) => (
             <section key={group.category}>
-              {active === "all" ? <GroupTitle>{CATEGORY_LABELS[group.category]}</GroupTitle> : null}
+              {active === "all" ? <GroupTitle>{labelOf(group.category)}</GroupTitle> : null}
               <div className="grid grid-cols-3 gap-2 px-4">
                 {group.items.map((block) => (
                   <BlockTile key={block.id} block={block} />

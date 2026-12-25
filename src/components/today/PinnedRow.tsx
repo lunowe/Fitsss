@@ -7,7 +7,7 @@ import type { Block } from "@/domain";
 
 export type PinnedBlock = Pick<
   Block,
-  "id" | "label" | "typeId" | "variant" | "color" | "secondaryColor"
+  "id" | "label" | "typeId" | "variant" | "fit" | "pattern" | "color" | "secondaryColor" | "patternColor"
 >;
 
 /** "light blue shirt" — short enough to sit on one row next to "Remove". */

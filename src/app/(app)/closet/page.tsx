@@ -9,6 +9,7 @@ import { LargeTitleHeader, Screen } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { getStarterPreset, starterInput } from "@/domain/starter";
 import { listBlocks } from "@/server/blocks-queries";
+import { applyUserCatalog } from "@/server/catalog-queries";
 
 export const metadata: Metadata = {
   title: "Closet",
@@ -19,6 +20,7 @@ const HANGING = ["tee-stripe", "leather-jacket", "jeans-blue", "dress-print", "h
 );
 
 export default async function ClosetPage() {
+  await applyUserCatalog();
   const all = await listBlocks({ includeArchived: true });
   const blocks = all.filter((block) => block.archivedAt === null);
   const archivedCount = all.length - blocks.length;

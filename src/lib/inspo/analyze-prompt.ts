@@ -1,13 +1,13 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import * as z from "zod/v4";
 import {
-  CATALOG,
   CATEGORIES,
-  CATEGORY_LABELS,
   PALETTE,
   PATTERNS,
   familyForHex,
   getPieceType,
+  listCategories,
+  pieceTypesForCategoryId,
   isMaterialId,
   normalizeHex,
   type BlockColor,
@@ -51,9 +51,9 @@ The user message lists every category, piece type id, fit, variant, material and
 WHAT TO REPORT
 - One entry per visible garment: top, layer, outerwear, bottom, footwear, accessory, or a full-body piece.
 - Do not guess pieces that are not visible. If the shoes are out of frame, there are no shoes. If a shirt is hidden under a coat, only report it when you can actually see part of it.
-- Give every piece a colour: a hex value and a plain colour name. Add a secondary colour only when the piece genuinely has two, such as a contrast collar or a stripe.
+- Give every piece a colour: a hex value and a plain colour name. Add a secondary colour only for contrasting parts, such as a collar, cuffs or a sole. The colour of stripes, checks, a print or a logo is the pattern colour, never the secondary colour.
 - Fit is for garments, variant is for footwear and accessories. Give one only when the picture shows it clearly.
-- Pattern is required. Use solid when the piece has no pattern.
+- Pattern is required. Use solid when the piece has no pattern, and give a pattern colour whenever it is not solid. The piece's own colour is the ground the pattern sits on.
 - confidence is 0 to 1: how sure you are that this piece is there and that this is what it is. A garment you can only half see gets a low number, not a guess dressed up as a fact.
 - note is optional and short: how it is worn or cut, such as "cropped, boxy, half-tucked" or "cuffed at the ankle".
 
@@ -79,10 +79,12 @@ function options(values: readonly string[] | undefined): string | null {
 export function buildVocabulary(): string {
   const lines: string[] = ["VOCABULARY — the only piece type ids, fits, variants, materials and patterns you may use"];
 
-  for (const category of CATEGORIES) {
-    const types = CATALOG.filter((t) => t.category === category);
+  // Reads the live catalog, so the user's own categories and piece types are
+  // part of the vocabulary the vision model is allowed to answer with.
+  for (const category of listCategories()) {
+    const types = pieceTypesForCategoryId(category.id);
     if (!types.length) continue;
-    lines.push("", `${CATEGORY_LABELS[category]} (category: ${category})`);
+    lines.push("", `${category.label} (category: ${category.role})`);
     for (const type of types) {
       const bits: string[] = [type.id];
       const fits = options(type.fitOptions);
@@ -124,6 +126,8 @@ export const inspoAnalysisSchema = z.object({
       colorHex: z.string(),
       secondaryColorName: z.string().optional(),
       secondaryColorHex: z.string().optional(),
+      patternColorName: z.string().optional(),
+      patternColorHex: z.string().optional(),
       fit: z.string().optional(),
       variant: z.string().optional(),
       material: z.string().optional(),
@@ -259,6 +263,8 @@ export function normalizeAnalysis(raw: unknown, model: string): InspoAnalysis {
     const rawPattern = typeof entry.pattern === "string" ? (entry.pattern.trim() as Pattern) : "solid";
     const pattern: Pattern = type.patternOptions.includes(rawPattern) ? rawPattern : "solid";
 
+    const patternColor = pattern === "solid" ? null : toColor(entry.patternColorName, entry.patternColorHex);
+
     const note = text(entry.note, 120);
 
     pieces.push({
@@ -270,6 +276,7 @@ export function normalizeAnalysis(raw: unknown, model: string): InspoAnalysis {
       ...(variant ? { variant } : {}),
       ...(material ? { material } : {}),
       pattern,
+      ...(patternColor ? { patternColor } : {}),
       confidence: clamp(typeof entry.confidence === "number" ? entry.confidence : 0.5, 0, 1),
       ...(note ? { note } : {}),
     });

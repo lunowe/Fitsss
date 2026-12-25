@@ -25,6 +25,7 @@ export const config = {
     "/looks/:path*",
     "/styles/:path*",
     "/inspo/:path*",
+    "/trips/:path*",
     "/you/:path*",
     "/week/:path*",
     "/welcome/:path*",

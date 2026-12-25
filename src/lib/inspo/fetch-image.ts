@@ -5,7 +5,7 @@ import { isIP, isIPv4, isIPv6, type LookupFunction } from "node:net";
 import { pipeline, type Readable } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
-import { readImageInfo, type ImageMime } from "./image-size";
+import { looksComplete, readImageInfo, type ImageMime } from "./image-size";
 
 /**
  * Pulling a picture off the internet on the user's behalf.
@@ -446,6 +446,9 @@ function toImage(bytes: Buffer, imageUrl: string): ResolveImageResult {
   const info = readImageInfo(bytes);
   if (!info) {
     return { ok: false, code: "invalid", error: "That file is not a JPEG, PNG, WebP or GIF." };
+  }
+  if (!looksComplete(bytes, info.mime)) {
+    return { ok: false, code: "invalid", error: "That picture is cut off or damaged." };
   }
   return { ok: true, image: { bytes, mime: info.mime, width: info.width, height: info.height, imageUrl } };
 }

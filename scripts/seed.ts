@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+
 import { count, eq } from "drizzle-orm";
 import { auth } from "../src/lib/auth";
 import { db, sql } from "../src/db";
-import { blocks, styles, user } from "../src/db/schema";
+import { blocks, generations, inspos, looks, outfitEvents, styles, tasteNotes, user } from "../src/db/schema";
 import { derive, paletteToBlockColor, validateBlockInput, type BlockInput } from "../src/domain";
 
 
@@ -46,27 +48,14 @@ rawInputs.push(
   { typeId: "scarf", color: paletteToBlockColor("grey"), variant: "wool-scarf", material: "wool", pattern: "solid", quantity: 1 },
 );
 
-/** Three honest starting styles for the dev user. */
-const seedStyles = [
-  {
-    name: "Clean minimal",
-    description:
-      "Neutrals only: white, grey, navy, black, cream. A relaxed tee or a fine knit with straight trousers, white leather sneakers or loafers. One dark anchor piece holds the outfit together.",
-    rules: "No logos\nMax one pattern per outfit\nNothing baggy on both halves",
-  },
-  {
-    name: "Smart casual",
-    description:
-      "A shirt or a knit with chinos or wool trousers, loafers or chelsea boots. A blazer or an overshirt on top when it is cool. Put together without looking like the office.",
-    rules: "No sweatpants\nNo graphic tees\nShoes always leather",
-  },
-  {
-    name: "Streetwear",
-    description:
-      "Oversized hoodie or a graphic tee over wide, baggy bottoms. Chunky or retro sneakers, a cap when the hair says so. Volume on top, volume below, one loud piece at a time.",
-    rules: "Never fitted tops\nOne loud piece per outfit",
-  },
-];
+/**
+ * The starting styles, shared with `scripts/seed-styles.mjs` so the prose the
+ * model reads lives in exactly one place. Read rather than imported: the .mjs
+ * runs on runtime dependencies alone, inside the deployed container.
+ */
+const seedStyles: { name: string; description: string; rules: string }[] = JSON.parse(
+  readFileSync(new URL("./seed-styles.json", import.meta.url), "utf8"),
+);
 
 function validatedInputs(): BlockInput[] {
   return rawInputs.map((input, index) => {
@@ -86,32 +75,55 @@ async function main() {
 
   if (!devUser) throw new Error("Seed user could not be created");
 
+  if (process.argv.includes("--reset")) await resetClosetFor(devUser.id);
+
   await seedBlocksFor(devUser.id);
   await seedStylesFor(devUser.id);
 }
 
+/**
+ * `pnpm db:seed --reset`: wipes the dev user's closet and everything derived
+ * from it (looks, generations, feedback, taste notes, inspiration pictures)
+ * so the seed runs fresh. Keeps styles, custom categories and piece types,
+ * artwork and settings, which are configuration rather than data.
+ */
+async function resetClosetFor(userId: string) {
+  await db.delete(outfitEvents).where(eq(outfitEvents.userId, userId));
+  await db.delete(looks).where(eq(looks.userId, userId));
+  await db.delete(generations).where(eq(generations.userId, userId));
+  await db.delete(tasteNotes).where(eq(tasteNotes.userId, userId));
+  await db.delete(inspos).where(eq(inspos.userId, userId));
+  await db.delete(blocks).where(eq(blocks.userId, userId));
+  console.log(`Reset: cleared closet, looks, generations, feedback, taste notes and pictures for ${email}.`);
+}
+
 async function seedStylesFor(userId: string) {
-  const [{ value: existingStyles }] = await db
-    .select({ value: count() })
+  // Idempotent per name, so a style added to this list later lands on a
+  // database that already has the earlier ones.
+  const existing = await db
+    .select({ name: styles.name, sortOrder: styles.sortOrder })
     .from(styles)
     .where(eq(styles.userId, userId));
+  const have = new Set(existing.map((s) => s.name));
+  let nextOrder = existing.reduce((max, s) => Math.max(max, s.sortOrder + 1), 0);
 
-  if (existingStyles > 0) {
-    console.log(`Styles skipped: ${email} already has ${existingStyles} styles.`);
+  const missing = seedStyles.filter((style) => !have.has(style.name));
+  if (missing.length === 0) {
+    console.log(`Styles skipped: ${email} already has all ${seedStyles.length} seed styles.`);
     return;
   }
 
   await db.insert(styles).values(
-    seedStyles.map((style, index) => ({
+    missing.map((style) => ({
       userId,
       name: style.name,
       description: style.description,
       rules: style.rules,
-      sortOrder: index,
+      sortOrder: nextOrder++,
     })),
   );
 
-  console.log(`Seeded ${seedStyles.length} styles for ${email}.`);
+  console.log(`Seeded ${missing.length} style(s) for ${email}: ${missing.map((s) => s.name).join(", ")}.`);
 }
 
 async function seedBlocksFor(userId: string) {

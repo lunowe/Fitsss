@@ -128,7 +128,19 @@ export type MaterialId =
  */
 export interface PieceType {
   id: string;
+  /**
+   * The built-in role that drives outfit slots, weather logic and the derived
+   * `category` stored on a block. A custom "Necklace" type has role
+   * `accessory` even though the user files it under a "Jewelry" category.
+   */
   category: Category;
+  /**
+   * The category the user files this type under: a built-in `Category` or the
+   * slug of a custom category. Absent means it equals `category`.
+   */
+  categoryId?: string;
+  /** True for user-defined types that came from a catalog extension. */
+  custom?: boolean;
   label: string;
   /** Plural label for counts, e.g. "T-shirts". */
   plural: string;
@@ -212,6 +224,8 @@ export interface BlockInput {
   variant?: string;
   material?: MaterialId;
   pattern: Pattern;
+  /** Color of the stripes, checks, print or logo. Only kept when `pattern` is not `solid`. */
+  patternColor?: BlockColor;
   /** Overrides the type's default weight. */
   weight?: Weight;
   /** How many near-identical pieces this block stands for. Default 1. */

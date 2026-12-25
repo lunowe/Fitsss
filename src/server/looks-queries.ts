@@ -2,7 +2,7 @@ import "server-only";
 
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { generations, looks, styles } from "@/db/schema";
+import { looks } from "@/db/schema";
 import type { OutfitSlots, WeatherSnapshot } from "@/domain";
 import { requireUser } from "@/lib/session";
 
@@ -49,10 +49,14 @@ export function rowToLook(row: LookRow): Look {
 /** Active looks, newest first. */
 export async function listLooks(): Promise<Look[]> {
   const currentUser = await requireUser();
+  return listLooksForUser(currentUser.id);
+}
+
+export async function listLooksForUser(userId: string): Promise<Look[]> {
   const rows = await db
     .select()
     .from(looks)
-    .where(and(eq(looks.userId, currentUser.id), isNull(looks.archivedAt)))
+    .where(and(eq(looks.userId, userId), isNull(looks.archivedAt)))
     .orderBy(desc(looks.createdAt))
     .limit(LIST_LIMIT);
 
@@ -61,40 +65,16 @@ export async function listLooks(): Promise<Look[]> {
 
 export async function getLook(id: string): Promise<Look | null> {
   const currentUser = await requireUser();
+  return getLookForUser(currentUser.id, id);
+}
+
+export async function getLookForUser(userId: string, id: string): Promise<Look | null> {
   if (!UUID_RE.test(id)) return null;
   const [row] = await db
     .select()
     .from(looks)
-    .where(and(eq(looks.id, id), eq(looks.userId, currentUser.id), isNull(looks.archivedAt)))
+    .where(and(eq(looks.id, id), eq(looks.userId, userId), isNull(looks.archivedAt)))
     .limit(1);
 
   return row ? rowToLook(row) : null;
-}
-
-type ContextIds = { styleId?: string; generationId?: string; lookId?: string };
-
-/**
- * The style, generation and look an outfit came from, as the client named them:
- * ids that are malformed, gone or somebody else's come back null. They are only
- * context, so a bad one is dropped rather than refused.
- */
-export async function ownedContext(
-  userId: string,
-  ids: ContextIds,
-): Promise<{ styleId: string | null; generationId: string | null; lookId: string | null }> {
-  const check = async (table: typeof styles | typeof generations | typeof looks, id: unknown) => {
-    if (typeof id !== "string" || !UUID_RE.test(id)) return null;
-    const [row] = await db
-      .select({ id: table.id })
-      .from(table)
-      .where(and(eq(table.id, id), eq(table.userId, userId)))
-      .limit(1);
-    return row?.id ?? null;
-  };
-  const [styleId, generationId, lookId] = await Promise.all([
-    check(styles, ids.styleId),
-    check(generations, ids.generationId),
-    check(looks, ids.lookId),
-  ]);
-  return { styleId, generationId, lookId };
 }

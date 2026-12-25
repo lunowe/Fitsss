@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 export type PaperPieceBlock = Pick<Block, "id" | "typeId" | "fit" | "variant" | "pattern" | "label"> & {
   color: { hex: string };
   secondaryColor?: { hex: string } | null;
+  patternColor?: { hex: string } | null;
 };
 
 /** One garment on its own paper, linking somewhere useful. */

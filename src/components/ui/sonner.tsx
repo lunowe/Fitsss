@@ -12,7 +12,8 @@ function Toaster(props: ToasterProps) {
     <Sonner
       position="bottom-center"
       offset={OFFSET}
-      mobileOffset={OFFSET}
+      // Edge to edge, so a pill centres on the screen; its own width keeps the margin.
+      mobileOffset={{ ...OFFSET, left: 0, right: 0 }}
       duration={2500}
       visibleToasts={1}
       style={
@@ -23,7 +24,7 @@ function Toaster(props: ToasterProps) {
           "--border-radius": "999px",
         } as CSSProperties
       }
-      toastOptions={{ classNames: { toast: "!inset-x-0 !mx-auto !w-fit !max-w-full !px-5 !py-3 !text-[15px] !font-medium", actionButton: "!bg-ink-fg !text-ink" } }}
+      toastOptions={{ classNames: { toast: "!inset-x-0 !mx-auto !w-fit !max-w-[calc(100vw-32px)] !px-5 !py-3 !text-[15px] !font-medium", actionButton: "!bg-ink-fg !text-ink" } }}
       {...props}
     />
   );

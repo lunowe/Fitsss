@@ -24,6 +24,13 @@ vi.mock("@/db", () => ({
 vi.mock("@/lib/session", () => ({ requireUser: mocks.requireUser }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("server-only", () => ({}));
+// The action loads the user's custom piece types before validating; this test
+// only cares about the built-in catalog.
+vi.mock("@/server/catalog-queries", () => ({
+  applyUserCatalog: async () => ({ categories: [], types: [], art: {} }),
+  applyUserCatalogFor: async () => ({ categories: [], types: [], art: {} }),
+  loadCatalogExtension: async () => ({ categories: [], types: [], art: {} }),
+}));
 
 import { createBlocks, updateBlock } from "./blocks";
 import { rowToBlock } from "./blocks-queries";
@@ -42,6 +49,7 @@ const row = {
   variant: null,
   material: "cotton",
   pattern: "solid",
+  patternColor: null,
   weight: null,
   effectiveWeight: "light",
   quantity: 1,
@@ -95,18 +103,18 @@ describe("createBlocks", () => {
   const tee = { typeId: "t-shirt", color: white, fit: "relaxed", pattern: "solid", quantity: 1 };
 
   it("refuses more pieces than one call or one closet can take", async () => {
-    const many = await createBlocks(Array.from({ length: 61 }, () => tee));
+    const many = await createBlocks(Array.from({ length: 61 }, () => tee), "");
     expect(many.created).toEqual([]);
     expect(many.failed).toHaveLength(61);
     expect(mocks.transaction).not.toHaveBeenCalled();
 
     mocks.count.mockResolvedValue(399);
-    const over = await createBlocks([tee, { typeId: "not-real" }, tee]);
+    const over = await createBlocks([tee, { typeId: "not-real" }, tee], "");
     expect(over.created).toEqual([]);
     expect(over.failed.map((f) => f.index)).toEqual([0, 1, 2]);
     expect(mocks.values).not.toHaveBeenCalled();
 
-    expect((await createBlocks([tee])).created).toHaveLength(1);
+    expect((await createBlocks([tee], "")).created).toHaveLength(1);
   });
 
   it("returns created blocks alongside indexed validation failures", async () => {
@@ -120,7 +128,7 @@ describe("createBlocks", () => {
         quantity: 1,
       },
       { typeId: "not-real", color: white, fit: "regular" },
-    ]);
+    ], "");
 
     expect(result.created).toHaveLength(1);
     expect(result.failed).toEqual([

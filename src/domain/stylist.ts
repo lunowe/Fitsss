@@ -1,4 +1,5 @@
 import { LOOSE_FITS } from "./catalog";
+import { automaticPattern, paletteToBlockColor } from "./colors";
 import {
   effectiveTemp,
   filterClosetForWeather,
@@ -9,7 +10,7 @@ import {
   type OutfitSlots,
   type WeatherSnapshot,
 } from "./outfit";
-import type { Block, Category } from "./types";
+import type { Block, BlockColor, Category, Pattern } from "./types";
 
 /**
  * The built-in stylist: scores outfits and composes them without a model call.
@@ -22,7 +23,7 @@ import type { Block, Category } from "./types";
 /** The attributes scoring looks at. A Block satisfies it, and so does a public snapshot. */
 export type ScorableBlock = Pick<
   Block,
-  "typeId" | "category" | "color" | "secondaryColor" | "fit" | "pattern" | "warmth" | "formality" | "label"
+  "typeId" | "category" | "color" | "secondaryColor" | "patternColor" | "fit" | "pattern" | "warmth" | "formality" | "label"
 >;
 
 /* ------------------------------------------------------------------ */
@@ -64,11 +65,31 @@ export function hueDistance(a: number, b: number): number {
 }
 
 /** Colours that go with everything: true neutrals, denim, navy and the tans. */
-function isQuiet(block: ScorableBlock, lch: Lch): boolean {
-  if (block.color.family === "neutral") return true;
+function isQuiet(color: BlockColor, lch: Lch): boolean {
+  if (color.family === "neutral") return true;
   if (lch.c < 0.045) return true;
-  if (block.color.family === "blue" && lch.c < 0.095) return true; // navy, denim
-  return block.color.family === "brown" && lch.c < 0.09;
+  if (color.family === "blue" && lch.c < 0.095) return true; // navy, denim
+  return color.family === "brown" && lch.c < 0.09;
+}
+
+/**
+ * The colour a pattern adds to a piece: its own, or the automatic one it is
+ * drawn in. A logo is too small to count, and a texture is the cloth itself.
+ */
+export function patternInk<C extends { name: string; hex: string }>(piece: {
+  pattern: Pattern;
+  color: C;
+  patternColor?: C;
+}): C | BlockColor | undefined {
+  if (piece.pattern === "solid" || piece.pattern === "textured" || piece.pattern === "logo") return undefined;
+  const ink = piece.patternColor ?? paletteToBlockColor(automaticPattern(piece.color.hex).id);
+  return ink.hex === piece.color.hex ? undefined : ink;
+}
+
+/** Every colour you would see on a piece: the cloth, and what is on it. */
+export function colorsOn<C extends { name: string; hex: string }>(piece: Parameters<typeof patternInk<C>>[0]): (C | BlockColor)[] {
+  const ink = patternInk(piece);
+  return ink ? [piece.color, ink] : [piece.color];
 }
 
 /* ------------------------------------------------------------------ */
@@ -108,16 +129,23 @@ function scoreColor(blocks: ScorableBlock[]): { value: number; note: string } {
   // Shoes and accessories echo; the garments carry the palette.
   const entries = blocks.map((block) => {
     const lch = hexToLch(block.color.hex);
-    return { block, lch, quiet: isQuiet(block, lch), big: block.category !== "accessory" };
+    return { block, color: block.color, lch, quiet: isQuiet(block.color, lch), big: block.category !== "accessory" };
   });
   const main = entries.filter((e) => e.big);
-  const loud = entries.filter((e) => !e.quiet);
+  // Red stripes are red, unless the piece is red already.
+  const inks = entries.flatMap((e) => {
+    const color = patternInk(e.block) as BlockColor | undefined;
+    if (!color) return [];
+    const lch = hexToLch(color.hex);
+    return isQuiet(color, lch) || (!e.quiet && hueDistance(lch.h, e.lch.h) < 40) ? [] : [{ color, lch }];
+  });
+  const loud = [...entries.filter((e) => !e.quiet), ...inks];
 
   // Group the loud colours into hue clusters 40° wide.
   const clusters: { h: number; c: number; name: string }[] = [];
   for (const e of loud) {
     if (!clusters.some((k) => hueDistance(k.h, e.lch.h) < 40)) {
-      clusters.push({ h: e.lch.h, c: e.lch.c, name: e.block.color.name });
+      clusters.push({ h: e.lch.h, c: e.lch.c, name: e.color.name });
     }
   }
 
@@ -153,7 +181,10 @@ function scoreColor(blocks: ScorableBlock[]): { value: number; note: string } {
   const bottom = main.find((e) => e.block.category === "bottom");
   if (top && bottom) {
     const step = Math.abs(top.lch.l - bottom.lch.l);
-    const same = top.block.color.hex === bottom.block.color.hex;
+    // Everything that shows, so not with red stripes under the jacket.
+    const same = main.every(
+      (e) => e.block.category === "footwear" || (e.block.color.hex === top.block.color.hex && !patternInk(e.block)),
+    );
     if (same) {
       value += 6;
       note = `${cap(top.block.color.name.toLowerCase())} head to toe. It looks deliberate.`;
@@ -362,9 +393,9 @@ function pickFrom<T>(list: T[], rand: () => number): T | undefined {
 }
 
 const FAMILY_TRAITS: { test: (b: Block[]) => boolean; names: string[] }[] = [
-  { test: (b) => b.every((x) => x.color.paletteId === "black"), names: ["All black everything", "Black on black"] },
-  { test: (b) => b.every((x) => hexToLch(x.color.hex).l < 0.4), names: ["Lights off", "After dark"] },
-  { test: (b) => b.every((x) => hexToLch(x.color.hex).l > 0.75), names: ["Off-duty cream", "Full bright", "Clean sheet"] },
+  { test: (b) => b.flatMap((x) => colorsOn<BlockColor>(x)).every((c) => c.paletteId === "black"), names: ["All black everything", "Black on black"] },
+  { test: (b) => b.flatMap((x) => colorsOn<BlockColor>(x)).every((c) => hexToLch(c.hex).l < 0.4), names: ["Lights off", "After dark"] },
+  { test: (b) => b.flatMap((x) => colorsOn<BlockColor>(x)).every((c) => hexToLch(c.hex).l > 0.75), names: ["Off-duty cream", "Full bright", "Clean sheet"] },
 ];
 
 function nameFor(slots: OutfitSlots, blocks: Block[], byId: Map<string, Block>, rand: () => number): string {
@@ -381,7 +412,7 @@ function nameFor(slots: OutfitSlots, blocks: Block[], byId: Map<string, Block>, 
   const options = [`${said ? piece : `${color} ${piece.toLowerCase()}`} day`];
   if (lower && lower.color.hex !== hero.color.hex) {
     options.push(`${color} on ${colorName(lower)}`, `${color} meets ${colorName(lower)}`);
-  } else if (lower) options.push(`${color} head to toe`);
+  } else if (lower && main.every((b) => b.color.hex === hero.color.hex && !patternInk(b))) options.push(`${color} head to toe`);
   if (hero.fit === "oversized") options.push(`Big ${piece.toLowerCase()}`);
   return pickFrom(options, rand)!;
 }

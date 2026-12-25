@@ -13,6 +13,7 @@ import {
   PATTERN_LABELS,
   WEIGHTS,
   WEIGHT_LABELS,
+  automaticPattern,
   customColor,
   fitLabel,
   getMaterial,
@@ -165,6 +166,7 @@ export function EditBlockSheet({
   const [variant, setVariant] = useState(block.variant ?? "");
   const [material, setMaterial] = useState<MaterialId | undefined>(block.material);
   const [pattern, setPattern] = useState<Pattern>(block.pattern);
+  const [patternColor, setPatternColor] = useState<BlockColor | undefined>(block.patternColor);
   const [weight, setWeight] = useState<Weight>(block.effectiveWeight);
   const [quantity, setQuantity] = useState(block.quantity);
   const [nickname, setNickname] = useState(block.nickname ?? "");
@@ -183,6 +185,7 @@ export function EditBlockSheet({
     fit: garment ? fit : undefined,
     variant: garment ? undefined : variant,
     pattern,
+    patternColor: pattern === "solid" ? undefined : patternColor,
   };
   const paper = backdropFor([color.hex], block.id);
 
@@ -310,6 +313,28 @@ export function EditBlockSheet({
             ))}
           </div>
         </Field>
+
+        {pattern !== "solid" ? (
+          <Field label="Pattern color">
+            {patternColor ? (
+              <div className="space-y-3">
+                <ColorField value={patternColor} onChange={setPatternColor} />
+                <Button variant="ghost" size="sm" className="min-h-11 px-0" onClick={() => setPatternColor(undefined)}>
+                  Use the automatic color
+                </Button>
+              </div>
+            ) : (
+              <Chip
+                aria-pressed={undefined}
+                // Starts from the automatic color, so the first tap changes nothing yet.
+                onClick={() => setPatternColor(paletteToBlockColor(automaticPattern(color.hex).id))}
+                leading={<Plus size={15} aria-hidden />}
+              >
+                Pick a pattern color
+              </Chip>
+            )}
+          </Field>
+        ) : null}
 
         {garment ? (
           <Field label="Weight">

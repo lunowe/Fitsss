@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { garmentSvg, lookOf, ownDrawing } from "@/components/silhouettes/render";
+import { applyCatalogExtension, clearCatalogExtension } from "@/domain";
+
 import { isFitId, newFitId } from "./slug";
 import { LEADING, STRETCH, measure, printable, scoreStretch, setType, titleOf } from "./type";
 import { cleanName, firstNameOf, slotsMatch, validateShareInput } from "./validate";
@@ -104,5 +107,19 @@ describe("plainWords", () => {
     expect(plainWords(jeans)).toBe("Black straight jeans");
     expect(plainWords({ ...shirt, fit: "regular", pattern: "solid" })).toBe("Rust shirt");
     expect(plainWords({ ...jeans, typeId: "denim-jacket", fit: "regular", color: { name: "Denim blue", hex: "#4c6d9c" } })).toBe("Blue denim jacket");
+  });
+});
+
+describe("a piece only its owner's catalog can draw", () => {
+  it("brings its drawing, so strangers see the same thing", () => {
+    const cape = { typeId: "cape", pattern: "solid", color: { hex: "#c8322b" } };
+    applyCatalogExtension({ categories: [], types: [], art: { cape: { viewBox: "0 0 10 20", body: '<path fill="var(--icon-fill)" d="M0 0h10v20z"/>' } } });
+    const atHome = garmentSvg(lookOf(cape), { id: "a" });
+    const drawing = ownDrawing(cape);
+    expect(ownDrawing({ typeId: "t-shirt", fit: "boxy" })).toBeUndefined();
+
+    clearCatalogExtension();
+    expect(garmentSvg(lookOf(cape), { id: "a" })).not.toBe(atHome);
+    expect(garmentSvg(lookOf({ ...cape, drawing }), { id: "a" })).toBe(atHome);
   });
 });

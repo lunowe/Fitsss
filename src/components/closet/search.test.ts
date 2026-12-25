@@ -19,7 +19,7 @@ function block(input: Partial<BlockInput> & { typeId: string }, color = "white")
 }
 
 const tee = block({ typeId: "t-shirt", fit: "relaxed", material: "cotton" });
-const striped = block({ typeId: "t-shirt", fit: "boxy", pattern: "stripe", secondaryColor: paletteToBlockColor("white") }, "navy");
+const striped = block({ typeId: "t-shirt", fit: "boxy", pattern: "stripe", patternColor: paletteToBlockColor("white") }, "navy");
 const jeans = block({ typeId: "jeans", fit: "straight", material: "denim" }, "denim");
 const sneakers = block({ typeId: "sneakers", variant: "low-top", material: "leather" });
 const sweater = block({ typeId: "crewneck-sweater", fit: "regular", nickname: "Chloé" }, "grey");

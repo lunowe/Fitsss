@@ -34,6 +34,7 @@ export function boardPieces(pieces: readonly SharedPiece[]): SharedPiece[] {
     ...piece,
     color: { ...piece.color, name: nearestColor(piece.color.hex).name },
     ...(piece.secondaryColor ? { secondaryColor: { ...piece.secondaryColor, name: nearestColor(piece.secondaryColor.hex).name } } : {}),
+    ...(piece.patternColor ? { patternColor: { ...piece.patternColor, name: nearestColor(piece.patternColor.hex).name } } : {}),
     label: plainLabel(piece.typeId, piece.color.hex),
   }));
 }

@@ -62,11 +62,13 @@ describe("expandDraft", () => {
   });
 });
 
-describe("expandDraft with a second colour", () => {
-  it("puts it on patterned pieces only, and never on its own colour", () => {
-    const striped = expandDraft(draft({ pattern: "stripe", secondaryColor: black }), true);
-    expect(striped.map((i) => i.secondaryColor?.name)).toEqual(["Black", "Black", undefined, undefined]);
-    expect(expandDraft(draft({ secondaryColor: black }), true).some((i) => i.secondaryColor)).toBe(false);
+describe("expandDraft with a pattern color", () => {
+  it("puts it on patterned pieces only, and on its own colour only when that is the single piece picked", () => {
+    const striped = expandDraft(draft({ pattern: "stripe", patternColor: black }), true);
+    expect(striped.map((i) => i.patternColor?.name)).toEqual(["Black", "Black", undefined, undefined]);
+    const tonal = expandDraft(draft({ colors: [black], options: ["regular"], pattern: "logo", patternColor: black }), true);
+    expect(tonal.map((i) => i.patternColor?.name)).toEqual(["Black"]);
+    expect(expandDraft(draft({ patternColor: black }), true).some((i) => i.patternColor)).toBe(false);
   });
 });
 

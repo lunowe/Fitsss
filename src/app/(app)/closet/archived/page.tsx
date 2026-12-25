@@ -5,12 +5,14 @@ import { ArchivedList } from "@/components/closet/ArchivedList";
 import { count } from "@/components/closet/labels";
 import { BackButton, EmptyState, LargeTitleHeader, Screen } from "@/components/shell";
 import { listBlocks } from "@/server/blocks-queries";
+import { applyUserCatalog } from "@/server/catalog-queries";
 
 export const metadata: Metadata = {
   title: "Archived",
 };
 
 export default async function ArchivedPage() {
+  await applyUserCatalog();
   const all = await listBlocks({ includeArchived: true });
   const archived = all.filter((block) => block.archivedAt !== null);
 

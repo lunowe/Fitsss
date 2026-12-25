@@ -58,6 +58,7 @@ function haystackOf(block: Block): string {
     block.color.name,
     block.color.family === "neutral" ? "" : block.color.family,
     block.secondaryColor?.name ?? "",
+    block.patternColor?.name ?? "",
     typeLabelOf(block),
     variationLabelOf(block),
     materialLabelOf(block),

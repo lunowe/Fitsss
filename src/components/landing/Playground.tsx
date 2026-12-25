@@ -6,6 +6,7 @@ import { Shuffle } from "lucide-react";
 
 import { Wordmark } from "@/components/brand/Wordmark";
 import { ScoreBadge } from "@/components/outfit/Score";
+import type { Shape } from "@/components/outfit/layout-core";
 import type { Block } from "@/domain";
 
 import { DemoFit } from "./DemoFit";
@@ -16,7 +17,7 @@ import { Justified } from "./Justified";
  * The hero is the product. The page is the paper: every shuffle recolours the
  * whole viewport and drops a new fit straight onto it. No account needed.
  */
-export function Playground({ closet, aspects, first }: { closet: Block[]; aspects: Record<string, number>; first: Shown }) {
+export function Playground({ closet, shapes, first }: { closet: Block[]; shapes: Record<string, Shape>; first: Shown }) {
   const [current, setCurrent] = useState(first);
   const [leaving, setLeaving] = useState<Shown | null>(null);
   const [touched, setTouched] = useState(false);
@@ -75,9 +76,9 @@ export function Playground({ closet, aspects, first }: { closet: Block[]; aspect
 
         <div className="relative mx-auto mt-3 w-full max-w-[min(100%,max(150px,calc((100svh-425px)*0.8)))] md:mt-0 md:max-w-[min(100%,max(320px,calc((100svh-250px)*0.8)))]">
           {leaving ? (
-            <DemoFit key={`out-${leaving.key}`} closet={closet} aspects={aspects} slots={leaving.slots} motion="out" className="!absolute inset-0" />
+            <DemoFit key={`out-${leaving.key}`} closet={closet} shapes={shapes} slots={leaving.slots} motion="out" className="!absolute inset-0" />
           ) : null}
-          <DemoFit key={current.key} closet={closet} aspects={aspects} slots={current.slots} motion="in" />
+          <DemoFit key={current.key} closet={closet} shapes={shapes} slots={current.slots} motion="in" />
         </div>
 
         <div className="mt-2 flex items-end justify-between gap-4 md:col-start-2 md:mt-0 md:self-end" aria-live={touched ? "polite" : "off"}>

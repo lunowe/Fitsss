@@ -13,17 +13,17 @@ export interface StarterStyle {
   pieces: DrawablePiece[];
 }
 
-/** [type, colour, fit or variant, pattern, second colour] */
+/** [type, colour, fit or variant, pattern, pattern colour] */
 type Sketch = [string, string, string, string?, string?];
 
-function sketch([typeId, color, shape, pattern = "solid", second]: Sketch): DrawablePiece {
+function sketch([typeId, color, shape, pattern = "solid", ink]: Sketch): DrawablePiece {
   const type = requirePieceType(typeId);
   const paint = getPaletteColor(color)!;
   return {
     typeId,
     category: type.category,
     color: { hex: paint.hex },
-    secondaryColor: second ? { hex: getPaletteColor(second)!.hex } : null,
+    patternColor: ink ? { hex: getPaletteColor(ink)!.hex } : null,
     ...(type.fitOptions ? { fit: shape } : { variant: shape }),
     pattern,
     label: `${paint.name.toLowerCase()} ${type.label.toLowerCase()}`,

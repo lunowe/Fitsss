@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { daysBetween } from "./days";
 import type { OutfitSlots } from "./outfit";
 import type { Block, Category } from "./types";
 import {
   closetPalette,
-  daysBetween,
   distinctFits,
   fitsByDay,
   logFacts,

@@ -1,4 +1,5 @@
 import { getPieceType } from "./catalog";
+import { daysBetween } from "./days";
 import { outfitBlockIds, type OutfitSlots } from "./outfit";
 import { CATEGORY_LABELS, type Block, type Category } from "./types";
 
@@ -26,16 +27,6 @@ export const RESTING_AFTER_DAYS = 60;
 /* ------------------------------------------------------------------ */
 /* Days                                                                */
 /* ------------------------------------------------------------------ */
-
-const utc = (day: string) => {
-  const [y, m, d] = day.split("-").map(Number);
-  return Date.UTC(y, m - 1, d);
-};
-
-/** Whole days from `from` to `to`; negative when `to` is earlier. */
-export function daysBetween(from: string, to: string): number {
-  return Math.round((utc(to) - utc(from)) / 86_400_000);
-}
 
 /** "2026-12" plus or minus some months. */
 export function shiftMonth(month: string, by: number): string {

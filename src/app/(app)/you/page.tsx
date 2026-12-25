@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Archive, BookMarked, Sparkles } from "lucide-react";
+import { Archive, BookMarked, Cpu, LayoutList, Sparkles } from "lucide-react";
 
 import { typeLabelOf } from "@/components/closet/labels";
 import { PaperBar } from "@/components/log/PaperBar";
@@ -12,7 +12,7 @@ import { LogFacts } from "@/components/you/LogFacts";
 import { PaperPiece, PieceShelf } from "@/components/you/PaperPiece";
 import { logFacts, mostWorn, restingPieces, wearsPerPiece } from "@/domain/log";
 import { dayKey } from "@/lib/day";
-import { requireUser } from "@/lib/session";
+import { isAdmin, requireUser } from "@/lib/session";
 import { getTimeZone } from "@/lib/timezone";
 import { listBlocks } from "@/server/blocks-queries";
 import { getFitLog } from "@/server/log-queries";
@@ -39,6 +39,7 @@ export default async function YouPage() {
     getTimeZone(),
   ]);
 
+  const admin = await isAdmin(user.id);
   const blocks = allBlocks.filter((block) => !block.archivedAt);
   const archived = allBlocks.length - blocks.length;
   const wears = wearsPerPiece(log.fits);
@@ -123,6 +124,33 @@ export default async function YouPage() {
               trailing={archived || undefined}
               href="/closet/archived"
             />
+          </InsetGroup>
+        </section>
+
+        <section className="px-4">
+          <SectionHeader>Setup</SectionHeader>
+          <InsetGroup>
+            <Row
+              leading={
+                <RowIcon>
+                  <Cpu aria-hidden />
+                </RowIcon>
+              }
+              title="AI model"
+              href="/you/model"
+            />
+            {admin ? (
+              <Row
+                leading={
+                  <RowIcon>
+                    <LayoutList aria-hidden />
+                  </RowIcon>
+                }
+                title="Content"
+                subtitle="Categories, piece types, artwork"
+                href="/you/content"
+              />
+            ) : null}
           </InsetGroup>
         </section>
 

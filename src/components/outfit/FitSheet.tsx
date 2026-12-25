@@ -12,6 +12,7 @@ export interface DrawablePiece {
   category: Category;
   color: { hex: string };
   secondaryColor?: { hex: string } | null;
+  patternColor?: { hex: string } | null;
   fit?: string | null;
   variant?: string | null;
   pattern?: string | null;

@@ -5,7 +5,7 @@ import type { CSSProperties, ReactElement } from "react";
 
 import { backdropOf } from "@/components/outfit/FitSheet";
 import { layoutFit } from "@/components/outfit/layout";
-import { garmentArt, garmentSvg } from "@/components/silhouettes/render";
+import { garmentArt, garmentSvg, lookOf } from "@/components/silhouettes/render";
 import { getBackdrop, verdictFor, type SharedFit, type SharedPiece } from "@/domain";
 
 import { STORY, fitInto, planStory, type SheetPlacement } from "./compose";
@@ -36,10 +36,10 @@ export function Garments({
     <>
       {layoutFit(pieces).map(({ piece, key, rotate, ...box }, i) => {
         const [x, y, w, h] = [at.x + box.x * at.scale, at.y + box.y * at.scale, box.w * at.scale, box.h * at.scale];
-        const art = garmentArt(piece.typeId, piece.variant, piece.fit);
-        const unit = w / (art.width * art.scale[0]);
+        const art = garmentArt(piece);
+        const unit = w / art.box[2];
         const svg = garmentSvg(
-          { ...piece, color: piece.color.hex, secondaryColor: piece.secondaryColor?.hex },
+          lookOf(piece),
           {
             id: `g${i}`,
             strokeWidth: Math.round((line / unit) * 1000) / 1000,

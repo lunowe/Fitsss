@@ -103,7 +103,7 @@ tab bar plus safe area (`pb-[calc(var(--tabbar-h)+env(safe-area-inset-bottom)+16
   17px semibold inline title in a blurred bar once the large title scrolls out.
 - **TabBar** — fixed bottom, 49px plus safe area, `backdrop-blur-xl bg-card/80`, hairline top
   border. Five tabs: Today, Closet, Mix, Looks, You. Icons lucide 24px, label 11px. The active tab is
-  ink and bold. Styles and Taste live under You, Inspo under Looks.
+  ink and bold. Styles and Taste live under You. Looks has four shelves: Saved, Log, Inspo, Trips.
 - **InsetGroup / Row** — rounded 12px card containing rows with hairline separators; row has
   leading icon or swatch, title, optional subtitle, trailing value or chevron.
 - **Sheet** — vaul drawer with grabber, `bg-card`, top radius 16px, content padding 16px,
@@ -132,26 +132,29 @@ tab bar plus safe area (`pb-[calc(var(--tabbar-h)+env(safe-area-inset-bottom)+16
 
 ## Silhouettes
 
-`render.ts` is the one place that decides how a garment looks: its art, how its **fit** stretches it
-(oversized is visibly wider than fitted), and its **pattern** (stripes, checks, print, graphic, logo,
-texture, colour block). Always pass `{...silhouetteOf(block)}` so none of that is lost.
-`garmentSvg()` returns the same drawing as a string with no CSS variables, for images and films.
+`render.ts` is the one place that decides how a garment looks: its drawing for the **fit**, its
+**pattern** (stripes, checks, print, graphic, logo, texture, colour block) and its ink. Always pass
+`{...silhouetteOf(block)}` so none of that is lost. `garmentSvg()` returns the same drawing as a
+string with no CSS variables, for share images and films.
 
-Most piece types render a **technical-flat garment drawing**: front view only, cropped to the
-art plus 4% padding so every icon fills its box the same way, and drawn with three custom
-properties the component supplies — `--icon-fill` (the garment's own colour), `--icon-fill-2`
-(collars, cuffs, soles; a shade of the garment colour unless the piece has a real second colour)
-and `--icon-stroke` (the outline). Strokes carry `vector-effect="non-scaling-stroke"`, so the
-line weight stays constant from 26 to 168px.
+The drawings are code, in `src/components/silhouettes/kit`: technical flats, one per piece type and
+fit (an oversized tee is its own drawing, not a stretched one). `kit/README.md` has the drawing
+rules and how to add a piece. Four custom properties colour them:
 
-The outline contrasts with the *garment*, not with the theme: `Silhouette` measures the piece
-colour's lightness and inks it black at 62% or white at 72%. A colour it cannot measure (a
-`var()` from the add flow) falls back to `var(--color-label)` at 70%.
+- `--icon-fill` — the garment's own colour.
+- `--icon-fill-2` — trims: collars, cuffs, soles. A shade of the garment colour unless the piece
+  has a real `secondaryColor`.
+- `--icon-pattern` — stripes, checks, prints and logos. The piece's `patternColor`, or navy or
+  off-white, whichever reads better on the garment.
+- `--icon-stroke` — the outline. Strokes carry `vector-effect="non-scaling-stroke"`, so the line
+  weight stays constant from 26 to 168px.
 
-The art lives in `src/components/silhouettes/art`, one SVG per drawing plus a generated
-`index.ts` registry, and `mapping.ts` says which type (and variant) uses which drawing. Both are
-produced by `scripts/import-icons.mjs` from the source illustrations — never hand-edit them.
+The outline contrasts with the *garment*, not with the theme: `render.ts` measures the piece
+colour's lightness and inks it black at 62% or white at 72%.
 
-The few types with no drawing (skirt, sandals, belt, sunglasses, watch, dress, jumpsuit) fall
-back to the hand-drawn glyphs in `glyphs.ts`: one per `SilhouetteId` in `src/domain/types.ts`,
-64×64 viewBox, front view, centered, filled with `currentColor`, 1.5px ink outline.
+A single piece sits in the kit's square frame, so sizes compare across a grid. An outfit
+(`outfit/layout-core.ts`) places the tight drawings on one shared scale, so a cropped tee is shorter
+than a long one next to the same trousers.
+
+An admin's own art (You, Content) wins over the kit. A custom type with no art falls back to the
+glyphs in `glyphs.ts`: one per `SilhouetteId`, 64×64 viewBox, `currentColor`, 1.5px ink outline.

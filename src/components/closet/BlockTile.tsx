@@ -14,7 +14,7 @@ export function BlockThumb({
   className,
   children,
 }: {
-  block: Pick<Block, "typeId" | "variant" | "fit" | "pattern" | "color" | "secondaryColor" | "label">;
+  block: Pick<Block, "typeId" | "variant" | "fit" | "pattern" | "color" | "secondaryColor" | "patternColor" | "label">;
   /** Longest side in px. Fills the well when left out. */
   size?: number;
   className?: string;

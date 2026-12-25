@@ -1,4 +1,4 @@
-import { garmentAspect, garmentSvg } from "@/components/silhouettes/render";
+import { garmentShape, garmentSvg, lookOf, type GarmentShape } from "@/components/silhouettes/render";
 import {
   blocksForSlots,
   derive,
@@ -18,7 +18,7 @@ import { composeRested, freshPaper } from "./demo-turn";
  * stylist and the real drawings, just not with their own clothes yet.
  * Server only. The client gets `DemoPiece`s plus a sprite.
  */
-const ROWS: [typeId: string, color: string, shape: string, pattern?: string, second?: string][] = [
+const ROWS: [typeId: string, color: string, shape: string, pattern?: string, ink?: string][] = [
   ["t-shirt", "white", "relaxed"],
   ["t-shirt", "navy", "regular", "stripe", "white"],
   ["t-shirt", "black", "oversized", "graphic", "yellow"],
@@ -47,27 +47,27 @@ const ROWS: [typeId: string, color: string, shape: string, pattern?: string, sec
 
 const EPOCH = new Date(0);
 
-export const DEMO_CLOSET: Block[] = ROWS.map(([typeId, color, shape, pattern = "solid", second], i) => {
+export const DEMO_CLOSET: Block[] = ROWS.map(([typeId, color, shape, pattern = "solid", ink], i) => {
   const input = validateBlockInput({
     typeId,
     color: paletteToBlockColor(color),
     pattern,
     quantity: 1,
-    ...(second ? { secondaryColor: paletteToBlockColor(second) } : {}),
+    ...(ink ? { patternColor: paletteToBlockColor(ink) } : {}),
     ...(isGarment(requirePieceType(typeId)) ? { fit: shape } : { variant: shape }),
   });
   if (!input.ok) throw new Error(`Demo piece ${typeId}: ${input.errors.join(", ")}`);
   return { ...input.value, ...derive(input.value), id: `d${i}`, userId: "demo", createdAt: EPOCH, updatedAt: EPOCH, archivedAt: null };
 });
 
-/** Width divided by height of each drawing, by piece id. */
-export const DEMO_ASPECTS: Record<string, number> = Object.fromEntries(
-  DEMO_CLOSET.map((b) => [b.id, garmentAspect(b.typeId, b.variant, b.fit)]),
+/** The shape of each drawing, by piece id. */
+export const DEMO_SHAPES: Record<string, GarmentShape> = Object.fromEntries(
+  DEMO_CLOSET.map((b) => [b.id, garmentShape(b)]),
 );
 
 /** Every demo garment once, as `<symbol id="d0">`…, for `<use>` to draw anywhere. */
 export const DEMO_SPRITE = DEMO_CLOSET.map((b) =>
-  garmentSvg({ ...b, color: b.color.hex, secondaryColor: b.secondaryColor?.hex }, { id: `${b.id}-p`, attrs: `id="${b.id}"` })
+  garmentSvg(lookOf(b), { id: `${b.id}-p`, attrs: `id="${b.id}"` })
     .replace(/^<svg xmlns="[^"]*"/, "<symbol")
     .replace(/<\/svg>$/, "</symbol>"),
 ).join("");

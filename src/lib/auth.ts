@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { eq } from "drizzle-orm";
+import { bearer } from "better-auth/plugins/bearer";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 
@@ -15,6 +16,10 @@ function envList(value: string | undefined): string[] {
 const trustedProxies = envList(process.env.TRUSTED_PROXIES);
 
 export const auth = betterAuth({
+  // A native client cannot carry the session cookie, so sign-in also returns
+  // the token in `set-auth-token` and `Authorization: Bearer <token>` is
+  // accepted on the way back in. The web app keeps using the cookie.
+  plugins: [bearer()],
   database: drizzleAdapter(db, {
     provider: "pg",
     schema,

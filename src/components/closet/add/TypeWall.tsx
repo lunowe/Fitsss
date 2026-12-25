@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 
 import { BackButton, Chip, ChipRow, LargeTitleHeader, Screen } from "@/components/shell";
-import { CATEGORY_LABELS, pieceTypesFor } from "@/domain";
+import { getCatalogCategory, listCategories, pieceTypesForCategoryId } from "@/domain";
 import { STARTER_SECTIONS, starterInput } from "@/domain/starter";
 
 import { Garment } from "../Garment";
@@ -21,6 +21,11 @@ const TEASER = STARTER_SECTIONS.filter((s) => ["top", "bottom", "footwear"].incl
 
 /** Every kind of piece on one page. The chips jump, so nothing is a level deeper. */
 export function TypeWall() {
+  // The user's own categories follow the built-in ones; an empty one has nothing to tap.
+  const sections = [...ADD_ORDER.flatMap((id) => getCatalogCategory(id) ?? []), ...listCategories().filter((c) => c.custom)]
+    .map((category) => ({ ...category, types: pieceTypesForCategoryId(category.id) }))
+    .filter((category) => category.types.length > 0);
+
   // The sections stream in after the browser has already looked for the hash.
   useEffect(() => {
     const id = window.location.hash.slice(1);
@@ -38,9 +43,9 @@ export function TypeWall() {
     <Screen hasBottomBar>
       <LargeTitleHeader title="Add pieces" leading={<BackButton href="/closet" label="Closet" />}>
         <ChipRow className="pb-2.5 pt-1.5">
-          {ADD_ORDER.map((category) => (
-            <Chip key={category} aria-pressed={undefined} onClick={() => jump(category)}>
-              {CATEGORY_LABELS[category]}
+          {sections.map(({ id, label }) => (
+            <Chip key={id} aria-pressed={undefined} onClick={() => jump(id)}>
+              {label}
             </Chip>
           ))}
         </ChipRow>
@@ -65,17 +70,17 @@ export function TypeWall() {
           <ChevronRight size={18} className="shrink-0 text-label-3" aria-hidden />
         </Link>
 
-        {ADD_ORDER.map((category) => (
-          <section key={category} id={category} className="scroll-mt-[calc(env(safe-area-inset-top)+108px)]">
-            <h2 className="mb-2.5 text-title-3">{CATEGORY_LABELS[category]}</h2>
+        {sections.map(({ id, label, role, types }) => (
+          <section key={id} id={id} className="scroll-mt-[calc(env(safe-area-inset-top)+108px)]">
+            <h2 className="mb-2.5 text-title-3">{label}</h2>
             <ul className="grid grid-cols-3 gap-2">
-              {pieceTypesFor(category).map((type) => (
+              {types.map((type) => (
                 <li key={type.id}>
                   <TypeTile
-                    href={`/closet/add/${category}/${type.id}`}
+                    href={`/closet/add/${id}/${type.id}`}
                     label={type.label}
                     piece={showcase(type)}
-                    aspect={TILE_ASPECT[category]}
+                    aspect={TILE_ASPECT[role]}
                   />
                 </li>
               ))}

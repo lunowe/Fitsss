@@ -1,6 +1,5 @@
 import "server-only";
 
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { blocks, generations, outfitEvents, styles } from "@/db/schema";
@@ -19,19 +18,24 @@ import {
   type Outfit,
   type OutfitSlot,
   type OutfitSlots,
+  type WeatherSnapshot,
+  isOccasionId,
 } from "@/domain";
 import { matchToSlots } from "@/lib/inspo/match";
-import { getLlmClient, isLlmConfigured, llmEffort, llmModel } from "@/lib/llm/client";
 import {
+  OUTFIT_SYSTEM_PROMPT,
   buildOutfitPrompt,
   outfitsOutputSchema,
   resolveOutfits,
   type StyleForPrompt,
 } from "@/lib/llm/outfit-prompt";
-import { isUuid } from "@/lib/llm/generation-request";
+import { callStructured, providerConfigured } from "@/lib/llm/provider";
+import { isUuid, validateWeatherSnapshot } from "@/lib/llm/generation-request";
 import { computeAffinity, type OutfitEventLike } from "@/lib/taste";
 import { rowToBlock } from "@/server/blocks-queries";
+import { ownedRefs } from "@/server/owned-refs";
 import { loadAnalyzedInspo, styleReferenceLines } from "@/server/inspo-core";
+import { getLlmSettingsForUser } from "@/server/settings-queries";
 import { tasteNotesForPrompt } from "@/server/taste-core";
 import { consumeQuota } from "@/server/usage";
 
@@ -71,7 +75,7 @@ type Usage = {
 /* Loading                                                             */
 /* ------------------------------------------------------------------ */
 
-async function loadActiveBlocks(userId: string): Promise<Block[]> {
+export async function loadActiveBlocks(userId: string): Promise<Block[]> {
   const rows = await db
     .select()
     .from(blocks)
@@ -79,12 +83,13 @@ async function loadActiveBlocks(userId: string): Promise<Block[]> {
   return rows.map(rowToBlock);
 }
 
-async function loadStyle(userId: string, styleId: string | undefined): Promise<StyleForPrompt | null> {
+export async function loadStyle(userId: string, styleId: string | undefined): Promise<StyleForPrompt | null> {
   if (!styleId || !isUuid(styleId)) return null;
   const [row] = await db
     .select({ name: styles.name, description: styles.description, rules: styles.rules })
     .from(styles)
-    .where(and(eq(styles.id, styleId), eq(styles.userId, userId)))
+    // Deleting a style archives it; an archived style no longer steers anything.
+    .where(and(eq(styles.id, styleId), eq(styles.userId, userId), isNull(styles.archivedAt)))
     .limit(1);
   return row ? { name: row.name, description: row.description, rules: row.rules } : null;
 }
@@ -119,7 +124,7 @@ async function loadAffinity(userId: string, styleId: string | undefined): Promis
 
 /**
  * Composes with src/domain/stylist: no model call, no cost, no waiting. It is
- * the whole generator when no API key is set, and the safety net when the
+ * the whole generator when no model is set up, and the safety net when the
  * model is over quota, unreachable or returns nothing wearable.
  */
 async function composeLocally(
@@ -147,8 +152,8 @@ async function composeLocally(
 }
 
 /**
- * Pins the closet can honour: owned, not archived, and one per slot. Without
- * this a stale pin makes every outfit invalid and burns two model calls.
+ * Pins one outfit can honour: one per slot, and no dress over a top. Two pinned
+ * tops would make every outfit invalid and burn two model calls.
  */
 function usablePins(pinned: string[], byId: Map<string, Block>): string[] {
   const taken = new Set<Category>();
@@ -173,6 +178,42 @@ function usablePins(pinned: string[], byId: Map<string, Block>): string[] {
 }
 
 /* ------------------------------------------------------------------ */
+/* Restyle a picture                                                   */
+/* ------------------------------------------------------------------ */
+
+/** A restyle's weather when the caller has no forecast to hand: a mild grey day. */
+const RESTYLE_FALLBACK_WEATHER: WeatherSnapshot = { tempC: 18, condition: "cloudy", source: "manual" };
+const RESTYLE_DEFAULT_COUNT = 2;
+
+/**
+ * Outfits from the closet in the spirit of a saved picture: a normal
+ * generation with the pictured look described in the prompt. Takes
+ * `{ inspoId, count?, occasion?, weather? }`; a missing or unknown occasion
+ * is "everyday".
+ */
+export async function restyleFromInspoForUser(userId: string, input: unknown): Promise<GenerateOutfitsResult> {
+  const record =
+    input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
+  const inspoId = typeof record.inspoId === "string" ? record.inspoId.trim().toLowerCase() : "";
+  if (!isUuid(inspoId)) return { ok: false, code: "invalid", error: "That picture is gone." };
+
+  const occasion =
+    typeof record.occasion === "string" && isOccasionId(record.occasion) ? record.occasion : "everyday";
+
+  let weather = RESTYLE_FALLBACK_WEATHER;
+  if (record.weather !== undefined && record.weather !== null) {
+    const checked = validateWeatherSnapshot(record.weather);
+    if (!checked.ok) return { ok: false, code: "invalid", error: checked.errors[0] };
+    weather = checked.weather;
+  }
+
+  const rawCount = typeof record.count === "number" && Number.isFinite(record.count) ? record.count : RESTYLE_DEFAULT_COUNT;
+  const count = Math.min(5, Math.max(1, Math.round(rawCount)));
+
+  return generateOutfitsForUser(userId, { occasion, weather, count, pinned: [], excluded: [], inspoId });
+}
+
+/* ------------------------------------------------------------------ */
 /* Generate                                                            */
 /* ------------------------------------------------------------------ */
 
@@ -187,7 +228,16 @@ export async function generateOutfitsForUser(
   }
 
   const byId = new Map(active.map((b) => [b.id, b]));
-  const request = { ...input, pinned: usablePins(input.pinned, byId) };
+  // A pin that is not (or no longer) an active piece of this closet can never
+  // be satisfied: say so rather than quietly styling around something else.
+  if (input.pinned.some((id) => !byId.has(id))) {
+    return {
+      ok: false,
+      code: "invalid",
+      error: "A pinned piece is no longer in your closet. Unpin it and try again.",
+    };
+  }
+  let request = { ...input, pinned: usablePins(input.pinned, byId) };
   const weatherContext = filterClosetForWeather(active, request.weather);
   const excluded = new Set(request.excluded);
   const chosen = new Map<string, Block>();
@@ -219,6 +269,9 @@ export async function generateOutfitsForUser(
   }
 
   const style = await loadStyle(userId, request.styleId);
+  // A style id that isn't this user's (or was deleted) is dropped, so the
+  // stored request — and every event derived from it — only names their own.
+  if (request.styleId && !style) request = { ...request, styleId: undefined };
 
   // Phase 4 (inspiration): a restyle is a normal generation with the pictured
   // look described in the prompt. The analysis has to exist already — the
@@ -240,13 +293,15 @@ export async function generateOutfitsForUser(
   // Phase 3 (taste memory): fall back to the learned notes when the caller
   // passed none.
   const candidateMap = new Map(candidates.map((b) => [b.id, b]));
-  const wantsModel = !options.builtIn && process.env.LLM_MOCK !== "1" && isLlmConfigured();
+  const llm = await getLlmSettingsForUser(userId);
+  const wantsModel = !options.builtIn && llm.provider !== "mock" && providerConfigured(llm).ok;
   const useModel = wantsModel && (await consumeQuota(userId, "generate")).ok;
   const tasteNotes = useModel
     ? (options.tasteNotes ?? (await tasteNotesForPrompt(userId, request.styleId ?? null)))
     : "";
-  let model = llmModel();
-  const effort = llmEffort();
+  // Overwritten with the id the provider reports, which can differ from the one
+  // asked for (OpenRouter resolves ":floor" and friends to a concrete model).
+  let model = llm.models.outfits;
 
   const usage: Usage = {
     inputTokens: 0,
@@ -276,35 +331,39 @@ export async function generateOutfitsForUser(
           : `Your previous answer could not be used: ${lastProblems.slice(0, 4).join("; ") || "no usable outfit came back"}. Use only the short ids listed above, give every outfit footwear and either a top and a bottom or one full-body piece, and return ${request.count} outfit${request.count === 1 ? "" : "s"}.`,
     });
 
-    let message;
-    try {
-      usage.attempts += 1;
-      message = await getLlmClient().messages.parse({
-        model,
-        max_tokens: MAX_TOKENS,
-        thinking: { type: "adaptive" },
-        output_config: {
-          effort,
-          format: zodOutputFormat(outfitsOutputSchema),
-        },
-        system: prompt.system,
-        messages: [{ role: "user", content: prompt.user }],
-      });
-    } catch (error) {
-      console.error("[generate] model call failed, using the built-in stylist", error);
+    usage.attempts += 1;
+    const answer = await callStructured(
+      {
+        task: "outfits",
+        system: OUTFIT_SYSTEM_PROMPT,
+        user: prompt.user,
+        schema: outfitsOutputSchema,
+        schemaName: "outfits",
+        maxTokens: MAX_TOKENS,
+      },
+      llm,
+    );
+
+    if (!answer.ok) {
+      // A malformed answer is worth one more go with a correction; a refusal or
+      // a rate limit will say the same thing twice.
+      if (answer.code === "invalid-output" && attempt === 0) {
+        lastProblems = [answer.error];
+        continue;
+      }
+      console.error(`[generate] model call failed (${answer.code}), using the built-in stylist: ${answer.error}`);
       break;
     }
 
-    usage.inputTokens += message.usage.input_tokens ?? 0;
-    usage.outputTokens += message.usage.output_tokens ?? 0;
-    usage.cacheReadInputTokens += message.usage.cache_read_input_tokens ?? 0;
-    usage.cacheCreationInputTokens += message.usage.cache_creation_input_tokens ?? 0;
-
-    if (message.stop_reason === "refusal") break;
+    model = answer.model;
+    usage.inputTokens += answer.usage.inputTokens;
+    usage.outputTokens += answer.usage.outputTokens;
+    usage.cacheReadInputTokens += answer.usage.cacheReadInputTokens ?? 0;
+    usage.cacheCreationInputTokens += answer.usage.cacheCreationInputTokens ?? 0;
 
     const problems: string[] = [];
     const accepted: Outfit[] = [];
-    for (const resolved of resolveOutfits(message.parsed_output, prompt.index)) {
+    for (const resolved of resolveOutfits(answer.value, prompt.index)) {
       const validated = validateOutfit(resolved, candidateMap, request.pinned);
       if (validated.ok) accepted.push(validated.outfit);
       else problems.push(`"${resolved.name || "unnamed"}": ${validated.errors.join(", ")}`);
@@ -374,14 +433,16 @@ export async function swapSlotForUser(userId: string, input: SwapSlotInput): Pro
     return { ok: false, error: "Unknown slot." };
   }
 
-  // The outfits live in one JSON column: lock the row, or two quick swaps lose one.
+  // Read, change and write the generation in one transaction with its row
+  // locked: two swaps on different cards of one set would otherwise both read
+  // the same outfits, and the second write would undo the first.
   return db.transaction(async (tx): Promise<SwapSlotResult> => {
     const [generation] = await tx
       .select({ id: generations.id, outfits: generations.outfits, request: generations.request })
       .from(generations)
       .where(and(eq(generations.id, generationId), eq(generations.userId, userId)))
-      .limit(1)
-      .for("update");
+      .for("update")
+      .limit(1);
 
     if (!generation) return { ok: false, error: "That set of outfits is gone." };
 
@@ -403,6 +464,13 @@ export async function swapSlotForUser(userId: string, input: SwapSlotInput): Pro
     }
 
     const slots = { ...target.slots, accessories: [...(target.slots.accessories ?? [])] };
+    // Swapping an accessory for itself changes nothing: no write, no event.
+    if (isAccessories && toBlockId === fromBlockId && slots.accessories.includes(toBlockId)) {
+      return { ok: true, outfit: target };
+    }
+    if (isAccessories && toBlockId !== fromBlockId && slots.accessories.includes(toBlockId)) {
+      return { ok: false, error: `${block.label} is already in this outfit.` };
+    }
 
     if (isAccessories) {
       if (fromBlockId) {
@@ -425,6 +493,13 @@ export async function swapSlotForUser(userId: string, input: SwapSlotInput): Pro
       }
     }
 
+    // Swapping a top into a dress outfit (or a dress into a top-and-bottom
+    // one) must still leave a wearable outfit; the app never offers the
+    // former, but the API must not store an outfit no one can save.
+    if (!slots.footwear || !(slots.fullbody || (slots.top && slots.bottom))) {
+      return { ok: false, error: "That would leave the outfit without a top and a bottom, or a full-body piece." };
+    }
+
     // A changed outfit is a new outfit: a fresh id lets it be saved next to the old one.
     const updated: Outfit = { ...target, id: crypto.randomUUID(), slots };
     const nextOutfits = outfits.map((o) => (o.id === outfitId ? updated : o));
@@ -433,7 +508,10 @@ export async function swapSlotForUser(userId: string, input: SwapSlotInput): Pro
       typeof (generation.request as { occasion?: unknown } | null)?.occasion === "string"
         ? ((generation.request as { occasion: string }).occasion)
         : null;
-    const styleId = (generation.request as { styleId?: unknown } | null)?.styleId;
+    // Only the user's own style, whatever an older stored request says.
+    const { styleId } = await ownedRefs(userId, {
+      styleId: (generation.request as { styleId?: unknown } | null)?.styleId,
+    });
 
     await tx.update(generations).set({ outfits: nextOutfits }).where(eq(generations.id, generationId));
     await tx.insert(outfitEvents).values({
@@ -441,7 +519,7 @@ export async function swapSlotForUser(userId: string, input: SwapSlotInput): Pro
       type: "swapped",
       outfit: updated,
       detail: { slot, fromId: fromBlockId ?? null, toId: toBlockId },
-      styleId: isUuid(styleId) ? styleId : null,
+      styleId,
       occasion,
       generationId,
     });

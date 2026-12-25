@@ -12,6 +12,7 @@ import {
   PATTERN_LABELS,
   WEIGHTS,
   WEIGHT_LABELS,
+  categoryIdOf,
   fitLabel,
   getMaterial,
   getPieceType,
@@ -73,12 +74,12 @@ export function Configurator({ type, owned }: { type: PieceType; owned: Category
   const [cuts, setCuts] = useState<string[]>([defaultCut(type)]);
   const [materials, setMaterials] = useState<MaterialId[]>([]);
   const [pattern, setPattern] = useState<Pattern>("solid");
-  const [second, setSecond] = useState<BlockColor | undefined>();
+  const [patternColor, setPatternColor] = useState<BlockColor | undefined>();
   const [weight, setWeight] = useState<Weight>(type.defaultWeight);
   const [nickname, setNickname] = useState("");
   const [notes, setNotes] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
-  const [customFor, setCustomFor] = useState<"color" | "second" | null>(null);
+  const [customFor, setCustomFor] = useState<"color" | "pattern" | null>(null);
   const [nextOpen, setNextOpen] = useState(false);
   const [readyOpen, setReadyOpen] = useState(false);
 
@@ -89,12 +90,12 @@ export function Configurator({ type, owned }: { type: PieceType; owned: Category
       options: cuts,
       materials,
       pattern,
-      secondaryColor: second,
+      patternColor,
       weight,
       nickname: nickname.trim() || undefined,
       notes: notes.trim() || undefined,
     }),
-    [type.id, colors, cuts, materials, pattern, second, weight, nickname, notes],
+    [type.id, colors, cuts, materials, pattern, patternColor, weight, nickname, notes],
   );
   const total = draftCount(draft);
 
@@ -160,7 +161,7 @@ export function Configurator({ type, owned }: { type: PieceType; owned: Category
         className="sticky top-0 z-20 h-[clamp(196px,36dvh,340px)]"
         pieces={preview}
         paperKey={type.id}
-        back={{ href: `/closet/add#${type.category}`, label: "All pieces" }}
+        back={{ href: `/closet/add#${categoryIdOf(type)}`, label: "All pieces" }}
         trailing={
           ready ? (
             <button
@@ -219,18 +220,18 @@ export function Configurator({ type, owned }: { type: PieceType; owned: Category
               <div className="mt-4 border-t border-separator pt-3">
                 <div className="mb-1 flex min-h-11 items-center justify-between">
                   <h3 className="flex items-center gap-2 text-subhead font-medium">
-                    Second color
-                    {second ? <SwatchDot hex={second.hex} size={16} /> : null}
+                    Pattern color
+                    {patternColor ? <SwatchDot hex={patternColor.hex} size={16} /> : null}
                   </h3>
-                  <Chip selected={!second} onClick={() => setSecond(undefined)}>
+                  <Chip selected={!patternColor} onClick={() => setPatternColor(undefined)}>
                     Automatic
                   </Chip>
                 </div>
-                <Palette selected={second ? [second] : []} onPick={setSecond}>
-                  {second && !second.paletteId ? (
-                    <PaletteSwatch color={second} selected onPick={() => setSecond(undefined)} />
+                <Palette selected={patternColor ? [patternColor] : []} onPick={setPatternColor}>
+                  {patternColor && !patternColor.paletteId ? (
+                    <PaletteSwatch color={patternColor} selected onPick={() => setPatternColor(undefined)} />
                   ) : null}
-                  {customCell(() => setCustomFor("second"))}
+                  {customCell(() => setCustomFor("pattern"))}
                 </Palette>
               </div>
             ) : null}
@@ -316,7 +317,7 @@ export function Configurator({ type, owned }: { type: PieceType; owned: Category
           if (!open) setCustomFor(null);
         }}
         onAdd={(color) => {
-          if (customFor === "second") setSecond(color);
+          if (customFor === "pattern") setPatternColor(color);
           else if (!colors.some((c) => colorKey(c) === colorKey(color))) setColors([...colors, color]);
         }}
       />

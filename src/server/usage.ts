@@ -7,7 +7,6 @@ import { headers } from "next/headers";
 import { db } from "@/db";
 import { usageCounters } from "@/db/schema";
 import { auth } from "@/lib/auth";
-import { isLlmConfigured } from "@/lib/llm/client";
 
 /**
  * Daily ceilings on paid model calls: one per person, and one for everybody
@@ -15,7 +14,7 @@ import { isLlmConfigured } from "@/lib/llm/client";
  * UTC day, before the call; a call that then fails still counts.
  */
 
-export type QuotaKind = "generate" | "vision" | "taste";
+export type QuotaKind = "generate" | "vision" | "taste" | "trip" | "test";
 export type QuotaResult = { ok: true } | { ok: false; error: string };
 
 const EVERYONE = "*";
@@ -24,6 +23,8 @@ const LIMITS: Record<QuotaKind, { perUser: number; global: number; label: string
   generate: { perUser: 30, global: 3000, label: "outfit ideas" },
   vision: { perUser: 15, global: 1500, label: "picture reads" },
   taste: { perUser: 10, global: 1000, label: "taste updates" },
+  trip: { perUser: 10, global: 500, label: "packing runs" },
+  test: { perUser: 20, global: 300, label: "model tests" },
 };
 
 /** LIMIT_GENERATE_PER_USER, LIMIT_GENERATE_GLOBAL and so on. Zero switches a kind off. */
@@ -49,10 +50,11 @@ async function take(scope: string, kind: QuotaKind | "vote", day: string, limit:
   return rows.length > 0;
 }
 
-/** Call this right before every paid model call, and do not make the call when it says no. */
+/**
+ * Call this right before every paid model call, and do not make the call when
+ * it says no. The mock provider costs nothing, so it never gets here.
+ */
 export async function consumeQuota(userId: string, kind: QuotaKind): Promise<QuotaResult> {
-  if (process.env.LLM_MOCK === "1" || !isLlmConfigured()) return { ok: true };
-
   const day = new Date().toISOString().slice(0, 10);
   const { label } = LIMITS[kind];
 

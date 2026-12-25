@@ -26,14 +26,14 @@ const Cell = memo(function Cell({
   /** Drawn as two halves that part in the middle, for jackets worn open. */
   split: boolean;
 }) {
-  const { w, h, top, bottom, parts } = drawingOf(block);
+  const { w, h, parts } = drawingOf(block);
   const shoes = reel === "shoes";
   const style: CSSProperties = {
     left: `calc(50% - ${units(w / 2)})`,
     width: units(w),
     height: units(h),
-    transformOrigin: shoes ? "50% 100%" : `50% ${units(top)}`,
-    ...(shoes ? { bottom: units(-bottom) } : { top: units(-top) }),
+    transformOrigin: shoes ? "50% 100%" : "50% 0",
+    ...(shoes ? { bottom: 0 } : { top: 0 }),
   };
   const art = silhouetteOf(block);
   return (

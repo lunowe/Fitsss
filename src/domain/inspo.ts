@@ -17,6 +17,7 @@ export interface InspoPiece {
   variant?: string;
   material?: MaterialId;
   pattern: Pattern;
+  patternColor?: BlockColor;
   /** 0..1, how sure the model is about this piece being there and what it is. */
   confidence: number;
   /** Short free-text detail worth keeping, e.g. "cropped, boxy, half-tucked". */
@@ -85,6 +86,7 @@ export function inspirationForPrompt(a: InspoAnalysis): string {
       if (p.material) bits.push(p.material);
       bits.push(p.typeId.replace(/-/g, " "));
       if (p.variant) bits.push(`(${p.variant})`);
+      if (p.pattern !== "solid" && p.patternColor) bits.push(`with a ${p.patternColor.name.toLowerCase()} pattern`);
       if (p.note) bits.push(`— ${p.note}`);
       return `- ${bits.join(" ")}`;
     })

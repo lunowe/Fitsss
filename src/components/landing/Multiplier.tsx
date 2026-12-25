@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import type { Shape } from "@/components/outfit/layout-core";
 import { CATEGORIES, countFits, paperHex, type Block } from "@/domain";
 import { cn } from "@/lib/utils";
 
@@ -16,7 +17,7 @@ const STARTING = 3;
  * The arithmetic that sells the app, done by the visitor's own thumb: every
  * garment they tap multiplies the number, and the number gets wider with it.
  */
-export function Multiplier({ closet, aspects }: { closet: Block[]; aspects: Record<string, number> }) {
+export function Multiplier({ closet, shapes }: { closet: Block[]; shapes: Record<string, Shape> }) {
   const [owned, setOwned] = useState<Set<string>>(() => {
     const first = (["top", "bottom", "footwear"] as const).map((c) => closet.find((b) => b.category === c)!.id);
     return new Set(first.slice(0, STARTING));
@@ -82,7 +83,7 @@ export function Multiplier({ closet, aspects }: { closet: Block[]; aspects: Reco
                 >
                   <span
                     className={cn("block transition-opacity duration-150", on ? "opacity-100" : "opacity-55")}
-                    style={aspects[block.id] >= 1 ? { width: "100%", aspectRatio: aspects[block.id] } : { height: "100%", aspectRatio: aspects[block.id] }}
+                    style={shapes[block.id].aspect >= 1 ? { width: "100%", aspectRatio: shapes[block.id].aspect } : { height: "100%", aspectRatio: shapes[block.id].aspect }}
                   >
                     <DemoGarment id={block.id} />
                   </span>

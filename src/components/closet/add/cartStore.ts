@@ -70,12 +70,6 @@ export function updateQuantity(key: string, quantity: number): void {
   commit(setLineQuantity(lines, key, quantity));
 }
 
-/** Drops every line whose key is not listed. Used to keep server-rejected lines. */
-export function keepOnlyLines(keys: string[]): void {
-  const keep = new Set(keys);
-  commit(lines.filter((line) => keep.has(line.key)));
-}
-
 export function clearCart(): void {
   commit(EMPTY);
 }

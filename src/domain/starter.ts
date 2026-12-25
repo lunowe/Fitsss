@@ -17,7 +17,7 @@ export interface StarterPreset {
   /** Palette ids. The first is what the wall shows; the rest cycle. */
   colors: readonly string[];
   pattern?: Pattern;
-  /** Palette id for stripes, checks and prints. */
+  /** Palette id for stripes, checks and prints, or for the soles and trims of a plain piece. */
   second?: string;
 }
 
@@ -142,7 +142,7 @@ export function starterInput(preset: StarterPreset, colorIndex = 0): BlockInput 
     material: type.materialOptions[0],
     quantity: 1,
   };
-  if (preset.second) input.secondaryColor = paletteToBlockColor(preset.second);
+  if (preset.second) input[preset.pattern ? "patternColor" : "secondaryColor"] = paletteToBlockColor(preset.second);
   if (type.fitOptions) input.fit = preset.cut;
   else input.variant = preset.cut;
   return input;

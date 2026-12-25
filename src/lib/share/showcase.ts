@@ -1,16 +1,16 @@
 import { getPieceType, paletteToBlockColor, type Pattern, type SharedPiece } from "@/domain";
 
-/** [type, palette colour, fit or variant, pattern, second colour] */
+/** [type, palette colour, fit or variant, pattern, pattern colour] */
 type Spec = [string, string, string, Pattern?, string?];
 
-function piece([typeId, color, shape, pattern = "solid", second]: Spec): SharedPiece {
+function piece([typeId, color, shape, pattern = "solid", ink]: Spec): SharedPiece {
   const type = getPieceType(typeId)!;
   const worn = type.category !== "footwear" && type.category !== "accessory";
   return {
     typeId,
     category: type.category,
     color: paletteToBlockColor(color),
-    ...(second ? { secondaryColor: paletteToBlockColor(second) } : {}),
+    ...(ink ? { patternColor: paletteToBlockColor(ink) } : {}),
     ...(worn ? { fit: shape } : { variant: shape }),
     pattern,
     label: typeId,

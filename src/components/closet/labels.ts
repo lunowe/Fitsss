@@ -38,10 +38,10 @@ export function headlineOf(block: Pick<Block, "typeId" | "fit" | "variant">): st
 }
 
 /** "White and navy, cotton": the line under the headline. Skips a material the piece's name already says. */
-export function colorLineOf(block: Pick<Block, "typeId" | "variant" | "color" | "secondaryColor" | "material">): string {
-  const colors = block.secondaryColor
-    ? `${block.color.name} and ${block.secondaryColor.name.toLowerCase()}`
-    : block.color.name;
+export function colorLineOf(block: Pick<Block, "typeId" | "variant" | "color" | "secondaryColor" | "patternColor" | "material">): string {
+  const names = [block.color, block.secondaryColor, block.patternColor].flatMap((c) => (c ? [c.name] : []));
+  const [first, ...others] = [...new Set(names)].map((name, i) => (i ? name.toLowerCase() : name));
+  const colors = others.length ? `${[first, ...others.slice(0, -1)].join(", ")} and ${others.at(-1)}` : first;
   const material = materialLabelOf(block).toLowerCase();
   const said = `${colors} ${typeLabelOf(block)} ${variationLabelOf({ variant: block.variant })}`.toLowerCase();
   return material && !said.includes(material) ? `${colors}, ${material}` : colors;

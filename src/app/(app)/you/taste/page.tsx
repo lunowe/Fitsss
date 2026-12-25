@@ -32,6 +32,7 @@ export default async function TastePage() {
       pattern: block.pattern,
       color: { hex: block.color.hex },
       secondaryColor: block.secondaryColor ? { hex: block.secondaryColor.hex } : null,
+      patternColor: block.patternColor ? { hex: block.patternColor.hex } : null,
     };
   }
 

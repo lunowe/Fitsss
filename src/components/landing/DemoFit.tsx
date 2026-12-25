@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 
-import { SHEET, layoutFitWith } from "@/components/outfit/layout-core";
+import { SHEET, layoutFitWith, type Shape } from "@/components/outfit/layout-core";
 import { blocksForSlots, type Block, type OutfitSlots } from "@/domain";
 import { cn } from "@/lib/utils";
 
@@ -16,13 +16,13 @@ export function DemoGarment({ id, className }: { id: string; className?: string 
 /** A demo fit with no paper of its own: it lies directly on the page. */
 export function DemoFit({
   closet,
-  aspects,
+  shapes,
   slots,
   motion,
   className,
 }: {
   closet: Block[];
-  aspects: Record<string, number>;
+  shapes: Record<string, Shape>;
   slots: OutfitSlots;
   /** "in" drops the pieces on, "out" sweeps them off. */
   motion?: "in" | "out";
@@ -36,7 +36,7 @@ export function DemoFit({
       aria-label={motion === "out" ? undefined : pieces.map((p) => p.label).join(", ")}
       aria-hidden={motion === "out" || undefined}
     >
-      {layoutFitWith(pieces, (p) => aspects[p.id] ?? 1).map(({ piece, key, x, y, w, h, rotate, z }, i) => (
+      {layoutFitWith(pieces, (p) => shapes[p.id] ?? { aspect: 1 }).map(({ piece, key, x, y, w, h, rotate, z }, i) => (
         <span
           key={key}
           className={cn("absolute block", motion === "in" && "fit-drop", motion === "out" && "fit-sweep")}

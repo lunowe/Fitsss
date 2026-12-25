@@ -1,5 +1,5 @@
 import { backdropOf, layoutFit, SHEET } from "@/components/outfit";
-import { garmentSvg } from "@/components/silhouettes";
+import { garmentSvg, silhouetteOf } from "@/components/silhouettes";
 import { blocksForSlots, type Block } from "@/domain";
 import { monthGrid, type WornFit } from "@/domain/log";
 
@@ -37,7 +37,7 @@ function calendarSvg(month: string, days: Map<string, WornFit[]>, byId: Map<stri
       const clothes = layoutFit(pieces).map(({ piece, x: px, y: py, w, h, rotate }) => {
         const [gx, gy, gw, gh] = [x + px * unit, sheetTop + py * unit, w * unit, h * unit];
         const drawing = garmentSvg(
-          { ...piece, color: piece.color.hex, secondaryColor: piece.secondaryColor?.hex },
+          silhouetteOf(piece),
           { id: `m${id++}`, attrs: `x="${gx}" y="${gy}" width="${gw}" height="${gh}"` },
         );
         return `<g transform="rotate(${rotate} ${gx + gw / 2} ${gy + gh / 2})">${drawing}</g>`;

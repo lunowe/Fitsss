@@ -1,3 +1,4 @@
+import type { ArtOverride } from "./catalog-extension";
 import { SLOT_CATEGORY, type OutfitSlot, type OutfitSlots } from "./outfit";
 import type { Block, BlockColor, Category, Pattern } from "./types";
 
@@ -10,9 +11,12 @@ export interface SharedPiece {
   category: Category;
   color: Pick<BlockColor, "name" | "hex">;
   secondaryColor?: Pick<BlockColor, "name" | "hex">;
+  patternColor?: Pick<BlockColor, "name" | "hex">;
   fit?: string;
   variant?: string;
   pattern: Pattern;
+  /** The drawing itself, for a type or artwork that exists only in its owner's catalog. */
+  drawing?: ArtOverride;
   label: string;
 }
 
@@ -24,6 +28,7 @@ export function toSharedPiece(block: Block): SharedPiece {
     category: block.category,
     color: colorOf(block.color),
     ...(block.secondaryColor ? { secondaryColor: colorOf(block.secondaryColor) } : {}),
+    ...(block.patternColor ? { patternColor: colorOf(block.patternColor) } : {}),
     ...(block.fit ? { fit: block.fit } : {}),
     ...(block.variant ? { variant: block.variant } : {}),
     pattern: block.pattern,

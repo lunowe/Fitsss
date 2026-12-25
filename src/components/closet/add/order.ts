@@ -1,4 +1,4 @@
-import { paletteToBlockColor, requirePieceType, type BlockInput, type Category, type PieceType } from "@/domain";
+import { paletteToBlockColor, type BlockInput, type Category, type PieceType } from "@/domain";
 import { STARTER_PRESETS, STARTER_SECTIONS } from "@/domain/starter";
 
 /** Same order as the starter wall: a whole outfit first, then what goes over it. */
@@ -16,10 +16,9 @@ export function defaultCut(type: PieceType): string {
 /** A type drawn the way it most often looks, for tiles and previews. */
 export function showcase(type: PieceType): BlockInput {
   const preset = STARTER_PRESETS.find((p) => p.typeId === type.id);
-  const full = requirePieceType(type.id);
   const input: BlockInput = {
     typeId: type.id,
-    color: paletteToBlockColor(preset?.colors[0] ?? full.suggestedColors[0]),
+    color: paletteToBlockColor(preset?.colors[0] ?? type.suggestedColors[0] ?? "grey"),
     pattern: "solid",
     quantity: 1,
   };
