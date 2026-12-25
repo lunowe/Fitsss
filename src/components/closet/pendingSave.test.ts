@@ -29,8 +29,8 @@ describe("a save whose answer got lost", () => {
 
     // Another screen saves in between, which says nothing about the cart.
     server.loseAnswer = false;
-    expect(await settlePending("starter")).toEqual(new Map());
-    expect((await sendPieces("starter", [white]))?.created).toHaveLength(1);
+    expect(await settlePending("starter:a")).toEqual(new Map());
+    expect((await sendPieces("starter:a", [white]))?.created).toHaveLength(1);
 
     server.offline = true;
     expect(await settlePending("cart")).toBeNull();

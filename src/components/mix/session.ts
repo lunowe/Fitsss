@@ -6,9 +6,9 @@ export class Session {
   /** Keys of the last fits, so a shuffle does not deal them again. */
   recent: string[] = [];
   held: ReadonlySet<ReelId> = new Set();
-  /** Keys of the fits saved here, to show them as saved. */
-  saved = new Set<string>();
-  worn = new Set<string>();
+  /** Look id per fit saved or worn here, to show it as such. */
+  saved = new Map<string, string>();
+  worn = new Map<string, string>();
 
   constructor(public mix: Mix) {}
 
@@ -35,12 +35,19 @@ export class Session {
 
 const sessions = new Map<string, Session>();
 
-/** A look was removed, or a wear taken back, on another screen: Mix no longer knows what is kept. */
-export function forgetKept(): void {
-  for (const session of sessions.values()) {
-    session.saved.clear();
-    session.worn.clear();
-  }
+const drop = (fits: Map<string, string>, lookId: string) => {
+  for (const [key, id] of fits) if (id === lookId) fits.delete(key);
+};
+
+/** A look's wear was taken back on another screen. */
+export function forgetWear(lookId: string): void {
+  for (const session of sessions.values()) drop(session.worn, lookId);
+}
+
+/** A look was removed on another screen, and its wears with it. */
+export function forgetLook(lookId: string): void {
+  forgetWear(lookId);
+  for (const session of sessions.values()) drop(session.saved, lookId);
 }
 
 /** The running session for a closet. Only kept in the browser: the server serves everyone. */

@@ -8,7 +8,6 @@ import {
   clearCart,
   getServerSnapshot,
   getSnapshot,
-  keepOnlyLines,
   subscribe,
   updateQuantity,
 } from "./cartStore";
@@ -19,7 +18,6 @@ export interface Cart {
   count: number;
   add: (inputs: CartInput[]) => void;
   setQuantity: (key: string, quantity: number) => void;
-  keepOnly: (keys: string[]) => void;
   clear: () => void;
 }
 
@@ -35,7 +33,6 @@ export function useCart(): Cart {
       count: cartCount(lines),
       add: addLines,
       setQuantity: updateQuantity,
-      keepOnly: keepOnlyLines,
       clear: clearCart,
     }),
     [lines],

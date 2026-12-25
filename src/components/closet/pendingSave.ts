@@ -10,8 +10,8 @@ import { attempt } from "./attempt";
  * again, however the picks have changed in the meantime.
  */
 
-/** Where pieces are saved from. Each has its own picks, and so its own save to settle. */
-type Screen = "cart" | "starter";
+/** Where pieces are saved from. Each has its own picks, and so its own save to settle; the starter wall per user. */
+type Screen = "cart" | `starter:${string}`;
 
 /** One line of a save. The id is the screen's own name for it. */
 interface Piece {

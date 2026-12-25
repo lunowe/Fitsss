@@ -211,11 +211,11 @@ function Mixer({ closet, blocks, seed }: { closet: string; blocks: Block[]; seed
         });
         if (!look.ok) throw new Error(look.errors[0]);
         const id = look.look.id;
-        session.saved.add(key);
+        session.saved.set(key, id);
         if (wear) {
           const result = await markWorn(id);
           if (!result.ok) throw new Error(result.errors[0]);
-          session.worn.add(key);
+          session.worn.set(key, id);
         }
         setSavedCount((n) => n + 1);
         buzz([12, 40, 12]);

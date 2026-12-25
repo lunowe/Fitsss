@@ -84,11 +84,11 @@ export function StarterWall({ userId, existing }: { userId: string; existing: Ca
   async function finish() {
     setSaving(true);
     const idOf = (preset: StarterPreset) => `${preset.id}/${picks[preset.id]}`;
-    const stored = await settlePending("starter");
+    const stored = await settlePending(`starter:${userId}`);
     const left = chosen.filter((preset) => !stored?.has(idOf(preset)));
     if (stored?.size) keep(left.map((preset) => preset.id));
     const result =
-      stored && (await sendPieces("starter", left.map((preset) => ({ id: idOf(preset), input: starterInput(preset, picks[preset.id]) }))));
+      stored && (await sendPieces(`starter:${userId}`, left.map((preset) => ({ id: idOf(preset), input: starterInput(preset, picks[preset.id]) }))));
     if (!result) {
       setSaving(false);
       toast.error(OFFLINE);

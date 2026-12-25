@@ -270,9 +270,7 @@ async function runAnalysis(userId: string, id: string, auto: boolean): Promise<I
   }
   if (result.ok) return result;
 
-  // Not set up is not a try: nothing was read or paid for, so the next visit may ask again.
-  const attempts = result.code === "not-configured" ? { analysisAttempts: 0 } : {};
-  await db.update(inspos).set({ analysisError: result.error, updatedAt: new Date(), ...attempts }).where(mine);
+  await db.update(inspos).set({ analysisError: result.error, updatedAt: new Date() }).where(mine);
   return { ...result, inspoId: id };
 }
 
@@ -295,6 +293,11 @@ async function readPicture(userId: string, id: string, image: Buffer): Promise<I
   const llm = await getLlmSettingsForUser(userId);
   const mock = llm.provider === "mock";
   if (!mock && !providerConfigured(llm).ok) {
+    // Not a try: nothing was asked or counted, so the next visit may ask again.
+    await db
+      .update(inspos)
+      .set({ analysisAttempts: sql`greatest(${inspos.analysisAttempts} - 1, 0)` })
+      .where(and(eq(inspos.id, id), eq(inspos.userId, userId)));
     return fail("not-configured", "Reading pictures is unavailable right now.");
   }
 
