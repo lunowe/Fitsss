@@ -42,6 +42,10 @@ describe("themes", () => {
     expect(theme("all-black").test(plain)).toBe(false);
     expect(theme("denim-on-denim").test([piece("denim-jacket", "denim"), piece("jeans", "denim")])).toBe(true);
     expect(theme("tone-on-tone").test([piece("t-shirt", "navy"), piece("jeans", "denim")])).toBe(true);
+    const redStripes = piece("t-shirt", "black", { pattern: "stripe", patternColor: paletteToBlockColor("red") });
+    expect(theme("one-loud-color").test([redStripes, ...plain.slice(1)])).toBe(true);
+    expect(theme("all-black").test([redStripes, ...plain.slice(1)])).toBe(false);
+    expect(theme("tone-on-tone").test([redStripes, piece("trousers", "black")])).toBe(false);
     expect(theme("suit-and-sneakers").test([piece("blazer", "navy"), piece("sneakers", "white")])).toBe(true);
   });
 });

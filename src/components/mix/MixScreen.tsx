@@ -202,17 +202,16 @@ function Mixer({ closet, blocks, seed }: { closet: string; blocks: Block[]; seed
     if (saving || rolling || (!wear && saved)) return;
     startSaving(async () => {
       try {
-        let id = session.saved.get(key);
-        if (!id) {
-          const [lead, second] = score.parts;
-          const result = await saveLook({
-            outfit: { id: newId(), name, slots, why: `${lead.note} ${second.note}` },
-            ...(weather ? { weather } : {}),
-          });
-          if (!result.ok) throw new Error(result.errors[0]);
-          id = result.look.id;
-          session.saved.set(key, id);
-        }
+        // Asked again even when it was saved here before: the server answers with the look
+        // that is there, or saves it anew when it was removed in Looks since.
+        const [lead, second] = score.parts;
+        const look = await saveLook({
+          outfit: { id: newId(), name, slots, why: `${lead.note} ${second.note}` },
+          ...(weather ? { weather } : {}),
+        });
+        if (!look.ok) throw new Error(look.errors[0]);
+        const id = look.look.id;
+        session.saved.add(key);
         if (wear) {
           const result = await markWorn(id);
           if (!result.ok) throw new Error(result.errors[0]);

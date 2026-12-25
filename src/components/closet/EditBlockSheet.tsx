@@ -6,7 +6,6 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { Chip, SegmentedControl, Sheet } from "@/components/shell";
-import { automaticPattern } from "@/components/silhouettes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,6 +13,7 @@ import {
   PATTERN_LABELS,
   WEIGHTS,
   WEIGHT_LABELS,
+  automaticPattern,
   customColor,
   fitLabel,
   getMaterial,

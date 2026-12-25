@@ -1,5 +1,5 @@
 import type { SharedPiece } from "./share";
-import { hexToLch, hueDistance } from "./stylist";
+import { colorsOn, hexToLch, hueDistance } from "./stylist";
 
 /**
  * Fit of the week: one theme, one entry per person, judged head to head.
@@ -21,9 +21,10 @@ export interface Theme {
 
 const garments = (pieces: readonly SharedPiece[]) => pieces.filter((p) => p.category !== "accessory");
 const uppers = (pieces: readonly SharedPiece[]) => pieces.filter((p) => ["top", "layer", "outerwear"].includes(p.category));
-const lch = (p: SharedPiece) => hexToLch(p.color.hex);
+/** The colours on a piece, its stripes and prints included. */
+const lchs = (p: SharedPiece) => colorsOn<SharedPiece["color"]>(p).map((color) => hexToLch(color.hex));
 /** Loud enough that you would name the colour when describing the piece. */
-const isLoud = (p: SharedPiece) => lch(p).c >= 0.1;
+const isLoud = (p: SharedPiece) => lchs(p).some((c) => c.c >= 0.1);
 const DENIM = new Set(["jeans", "denim-jacket", "denim-shorts"]);
 const TAILORED = new Set(["blazer", "trousers", "dress-shirt", "loafers", "dress-shoes"]);
 
@@ -48,7 +49,7 @@ export const THEMES: readonly Theme[] = [
     title: "All black",
     brief: "Head to toe, shoes included.",
     backdrop: "lilac",
-    test: (p) => garments(p).every((x) => lch(x).l < 0.35 && lch(x).c < 0.03),
+    test: (p) => garments(p).flatMap(lchs).every((c) => c.l < 0.35 && c.c < 0.03),
   },
   {
     id: "big-on-top",
@@ -70,8 +71,9 @@ export const THEMES: readonly Theme[] = [
     brief: "Colors that sit close together, collar to hem.",
     backdrop: "butter",
     test: (p) => {
-      const worn = garments(p).filter((x) => x.category !== "footwear").map(lch);
-      if (worn.length < 2) return false;
+      const clothes = garments(p).filter((x) => x.category !== "footwear");
+      if (clothes.length < 2) return false;
+      const worn = clothes.flatMap(lchs);
       if (worn.every((c) => c.c < 0.045)) return Math.max(...worn.map((c) => c.l)) - Math.min(...worn.map((c) => c.l)) < 0.35;
       return worn.every((c) => c.c >= 0.03 && hueDistance(c.h, worn[0].h) < 28);
     },

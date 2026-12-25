@@ -5,7 +5,7 @@ import { KIT, kitKey } from "./kit";
 import { garmentArt, garmentBody, garmentPaint, type GarmentLook } from "./render";
 
 export { GLYPHS, KIT, kitKey };
-export { automaticPattern, garmentArt, garmentShape, garmentSvg, lookOf as silhouetteOf, type DrawnPiece, type GarmentLook } from "./render";
+export { garmentArt, garmentShape, garmentSvg, lookOf as silhouetteOf, type DrawnPiece, type GarmentLook } from "./render";
 export type { Glyph };
 
 export interface SilhouetteProps extends GarmentLook {

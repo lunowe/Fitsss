@@ -1,5 +1,6 @@
 import { getArtOverride, getPieceType } from "@/domain/catalog";
 import type { ArtOverride } from "@/domain/catalog-extension";
+import { automaticPattern, lightnessOf, rgbOf } from "@/domain/colors";
 import type { Pattern } from "@/domain/types";
 
 import { GLYPHS } from "./glyphs";
@@ -138,38 +139,12 @@ export function garmentShape(cut: GarmentCut): GarmentShape {
 /* Ink                                                                 */
 /* ------------------------------------------------------------------ */
 
-function rgbOf(color: string): [number, number, number] | null {
-  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
-  if (!match) return null;
-  const hex = match[1].length === 3 ? [...match[1]].map((c) => c + c).join("") : match[1];
-  return [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)) as [number, number, number];
-}
-
-/** Perceived lightness of a hex colour, or null if the colour is not a hex. */
-function lightnessOf(color: string): number | null {
-  const rgb = rgbOf(color);
-  return rgb ? (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255 : null;
-}
-
 /** Mixes a hex towards black or white. Falls back to CSS for anything else. */
 function mix(color: string, towards: "#000000" | "#ffffff", amount: number): string {
   const rgb = rgbOf(color);
   if (!rgb) return `color-mix(in srgb, ${color} ${Math.round((1 - amount) * 100)}%, ${towards})`;
   const target = towards === "#ffffff" ? 255 : 0;
   return `#${rgb.map((v) => Math.round(v + (target - v) * amount).toString(16).padStart(2, "0")).join("")}`;
-}
-
-/** Palette ids behind the automatic pattern colour, on light and on dark pieces. */
-const PATTERN_ON_LIGHT = { id: "navy", hex: "#1f2a44" } as const;
-const PATTERN_ON_DARK = { id: "off-white", hex: "#f4f1ea" } as const;
-
-/**
- * The pattern colour when the piece has none of its own: a deep navy on light
- * pieces, an off-white on dark ones, so a stripe always shows.
- */
-export function automaticPattern(color: string): { id: string; hex: string } {
-  const lightness = lightnessOf(color);
-  return lightness === null || lightness > 0.45 ? PATTERN_ON_LIGHT : PATTERN_ON_DARK;
 }
 
 /**

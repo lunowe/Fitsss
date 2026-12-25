@@ -6,8 +6,8 @@ export class Session {
   /** Keys of the last fits, so a shuffle does not deal them again. */
   recent: string[] = [];
   held: ReadonlySet<ReelId> = new Set();
-  /** Look id per fit already saved, so nothing is saved twice. */
-  saved = new Map<string, string>();
+  /** Keys of the fits saved here, to show them as saved. */
+  saved = new Set<string>();
   worn = new Set<string>();
 
   constructor(public mix: Mix) {}

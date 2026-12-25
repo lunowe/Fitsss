@@ -847,6 +847,20 @@ describe.skipIf(!run)("/api/v1", () => {
       expect(events).toHaveLength(1);
     });
 
+    it("finds the same pieces again from another screen, and starts over once the look is removed", async () => {
+      const save = async (id: string) => {
+        asking.user = owner;
+        const body = { outfit: { id, name: id, slots: { top, bottom, footwear, accessories: [] }, why: "." } };
+        return (await (await looksRoute.POST(request("/api/v1/looks", "POST", body), undefined as never)).json()).data.id;
+      };
+      const first = await save("today-1");
+      expect(await save("mix-1")).toBe(first);
+      asking.user = owner;
+      const removed = await lookRoute.DELETE(request(`/api/v1/looks/${first}`, "DELETE"), { params: Promise.resolve({ id: first }) });
+      expect(removed.status).toBeLessThan(300);
+      expect(await save("mix-2")).not.toBe(first);
+    });
+
     it("counts one wear for concurrent or repeated wears", async () => {
       const id = await generationWith([{ id: "wear" }]);
       asking.user = owner;
@@ -983,7 +997,8 @@ describe.skipIf(!run)("/api/v1", () => {
       asking.user = owner;
       const saved = await looksRoute.POST(
         request("/api/v1/looks", "POST", {
-          outfit: { id: "blank", name: "\u200B\u2060", slots: { top, bottom, footwear, accessories: [] }, why: "." },
+          // Other tests already saved the pieces with `top`, and the same pieces are the same look.
+          outfit: { id: "blank", name: "\u200B\u2060", slots: { top: otherTop, bottom, footwear, accessories: [] }, why: "." },
           generationId: id,
         }),
         undefined as never,

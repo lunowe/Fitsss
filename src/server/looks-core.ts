@@ -44,8 +44,10 @@ function sameSlots(a: Outfit["slots"], b: Outfit["slots"]): boolean {
  * may come from a generation or be put together by hand; either way every
  * block in it must belong to the signed-in user and sit in a slot of its kind.
  *
- * One outfit id is one look. Saving it again returns the look that is already
- * there, with its pieces brought up to date if one was swapped since.
+ * The same pieces are one look, wherever they were put together: a retry whose
+ * first answer was lost, a double tap, or the same fit from Mix and from Today
+ * all return the look that is already there. So does the same outfit id, with
+ * its pieces brought up to date if one was swapped since.
  */
 export async function saveLookForUser(userId: string, input: unknown): Promise<LookResult> {
   const parsed = validateSaveLookInput(input);
@@ -58,10 +60,8 @@ export async function saveLookForUser(userId: string, input: unknown): Promise<L
 
   // A repeat of a save that already went through returns that look, even if
   // one of its pieces was archived since (the checks below would refuse it).
-  if (generationId) {
-    const [existing] = await sameLook(userId, generationId, outfit.slots);
-    if (existing) return { ok: true, look: rowToLook(existing) };
-  }
+  const [kept] = await sameLook(userId, outfit.slots);
+  if (kept) return { ok: true, look: rowToLook(kept) };
 
   const owned = await db
     .select({ id: blocks.id, category: blocks.category })
@@ -80,15 +80,11 @@ export async function saveLookForUser(userId: string, input: unknown): Promise<L
   const outfitId = outfit.id || null;
 
   const result = await db.transaction(async (tx) => {
-    // Saving the same outfit of the same generation again (a retry whose
-    // first answer was lost, a double tap, a second device) returns the look
-    // already saved instead of a copy and a second taste signal. The lock
-    // makes two concurrent first saves take turns.
-    if (generationId) {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`look:${userId}:${generationId}`}))`);
-      const [existing] = await sameLook(userId, generationId, outfit.slots, tx);
-      if (existing) return { look: rowToLook(existing), created: false };
-    }
+    // Two first saves at the same moment take turns, so the second one finds
+    // the first instead of making a copy and a second taste signal.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`look:${userId}`}))`);
+    const [first] = await sameLook(userId, outfit.slots, tx);
+    if (first) return { look: rowToLook(first), created: false };
 
     const [row] = await tx
       .insert(looks)
@@ -293,10 +289,9 @@ export async function undoWornForUser(userId: string, id: string, { timeZone = "
   return look ? { ok: true, look } : { ok: false, errors: NOT_FOUND };
 }
 
-/** An active look of this generation with exactly these slots. */
+/** The active look made of exactly these pieces. */
 function sameLook(
   userId: string,
-  generationId: string,
   slots: Outfit["slots"],
   client: Pick<typeof db, "select"> = db,
 ) {
@@ -306,10 +301,10 @@ function sameLook(
     .where(
       and(
         eq(looks.userId, userId),
-        eq(looks.generationId, generationId),
         isNull(looks.archivedAt),
         sql`${looks.slots} = ${JSON.stringify(slots)}::jsonb`,
       ),
     )
+    .orderBy(desc(looks.createdAt))
     .limit(1);
 }
