@@ -13,7 +13,7 @@ import { isFitId, newFitId } from "@/lib/share/slug";
 import { firstNameOf, slotsMatch, validateShareInput, type ShareContext } from "@/lib/share/validate";
 import { VOTER_COOKIE, VOTER_MAX_AGE, isVote, isVoterId, totalVotes, type Vote, type VoteCounts } from "@/lib/share/votes";
 import { rowToBlock } from "@/server/blocks-queries";
-import { applyUserCatalogFor } from "@/server/catalog-queries";
+import { withCatalog } from "@/server/catalog-queries";
 import { countVotes, getSharedFit, getVote, rowToSharedFit } from "@/server/share-queries";
 import { allowNewVoter } from "@/server/usage";
 
@@ -40,11 +40,12 @@ async function snapshot(userId: string, slots: OutfitSlots, context: ShareContex
 
   const worn = blocksForSlots(slots, byId);
   // Strangers do not have this person's catalog, so what the kit cannot draw goes along.
-  await applyUserCatalogFor(userId);
-  const pieces = worn.map((block): SharedPiece => {
-    const drawing = ownDrawing(block);
-    return { ...toSharedPiece(block), ...(drawing ? { drawing } : {}) };
-  });
+  const pieces = await withCatalog(userId, () =>
+    worn.map((block): SharedPiece => {
+      const drawing = ownDrawing(block);
+      return { ...toSharedPiece(block), ...(drawing ? { drawing } : {}) };
+    }),
+  );
   return { pieces, backdrop: backdropOf(pieces).id, score: scoreFit(worn, context).total };
 }
 

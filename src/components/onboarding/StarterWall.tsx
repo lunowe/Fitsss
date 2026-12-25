@@ -85,13 +85,13 @@ export function StarterWall({ userId, existing }: { userId: string; existing: Ca
   async function finish() {
     setSaving(true);
     const inputs = chosen.map((preset) => starterInput(preset, picks[preset.id]));
-    const result = await attempt(() => createBlocks(inputs, saveKeyFor(inputs)));
+    const result = await attempt(() => createBlocks(inputs, saveKeyFor("starter", inputs)));
     if (!result) {
       setSaving(false);
       toast.error(OFFLINE);
       return;
     }
-    settleSave();
+    settleSave("starter");
     // Whatever was refused stays on the wall, still tapped.
     keep(result.failed.map((f) => chosen[f.index].id));
     if (result.failed.length) {

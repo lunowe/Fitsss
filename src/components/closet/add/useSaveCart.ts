@@ -33,12 +33,12 @@ export function useSaveCart(onSaved?: () => void) {
     for (let at = 0; at < lines.length && !problem; at += BATCH) {
       const batch = lines.slice(at, at + BATCH);
       const inputs = cartInputs(batch);
-      const result = await attempt(() => createBlocks(inputs, saveKeyFor(inputs)));
+      const result = await attempt(() => createBlocks(inputs, saveKeyFor("cart", inputs)));
       if (!result) {
         problem = OFFLINE;
         break;
       }
-      settleSave();
+      settleSave("cart");
       const refused = new Set(result.failed.map((f) => batch[f.index]?.key));
       left = left.filter((line) => refused.has(line.key) || !batch.includes(line));
       keepOnly(left.map((line) => line.key));

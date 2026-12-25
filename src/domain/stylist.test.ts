@@ -56,6 +56,8 @@ describe("scoreFit", () => {
     expect(colorNote(block("t-shirt", "black", "regular"))).toMatch(/head to toe/);
     expect(colorNote(striped("black"))).toMatch(/head to toe/);
     expect(colorNote(striped("red"))).toMatch(/^Red is the one loud color/);
+    const under = scoreFit([block("leather-jacket", "black", "regular"), striped("red"), ...rest]).parts.find((p) => p.id === "color")!;
+    expect(under.note).toMatch(/^Red is the one loud color/);
   });
 
   it("notices when the outfit is too cold", () => {

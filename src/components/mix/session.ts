@@ -35,6 +35,14 @@ export class Session {
 
 const sessions = new Map<string, Session>();
 
+/** A look was removed, or a wear taken back, on another screen: Mix no longer knows what is kept. */
+export function forgetKept(): void {
+  for (const session of sessions.values()) {
+    session.saved.clear();
+    session.worn.clear();
+  }
+}
+
 /** The running session for a closet. Only kept in the browser: the server serves everyone. */
 export function resumeSession(closet: string, start: () => Mix): Session {
   const running = sessions.get(closet);

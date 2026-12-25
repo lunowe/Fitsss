@@ -848,17 +848,23 @@ describe.skipIf(!run)("/api/v1", () => {
     });
 
     it("finds the same pieces again from another screen, and starts over once the look is removed", async () => {
-      const save = async (id: string) => {
+      const extras = await save(owner, [
+        { typeId: "belt", variant: "leather", color: navy, pattern: "solid", quantity: 1 },
+        { typeId: "watch", variant: "digital", color: navy, pattern: "solid", quantity: 1 },
+      ]);
+      const [belt, watch]: string[] = (await extras.json()).data.created.map((b: { id: string }) => b.id);
+      const keep = async (id: string, accessories: string[] = [belt, watch]) => {
         asking.user = owner;
-        const body = { outfit: { id, name: id, slots: { top, bottom, footwear, accessories: [] }, why: "." } };
+        const body = { outfit: { id, name: id, slots: { top, bottom, footwear, accessories }, why: "." } };
         return (await (await looksRoute.POST(request("/api/v1/looks", "POST", body), undefined as never)).json()).data.id;
       };
-      const first = await save("today-1");
-      expect(await save("mix-1")).toBe(first);
+      const first = await keep("today-1");
+      expect(await keep("mix-1", [watch, belt])).toBe(first);
+      expect(await keep("mix-3", [belt])).not.toBe(first);
       asking.user = owner;
       const removed = await lookRoute.DELETE(request(`/api/v1/looks/${first}`, "DELETE"), { params: Promise.resolve({ id: first }) });
       expect(removed.status).toBeLessThan(300);
-      expect(await save("mix-2")).not.toBe(first);
+      expect(await keep("mix-2")).not.toBe(first);
     });
 
     it("counts one wear for concurrent or repeated wears", async () => {

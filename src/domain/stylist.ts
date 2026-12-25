@@ -181,7 +181,10 @@ function scoreColor(blocks: ScorableBlock[]): { value: number; note: string } {
   const bottom = main.find((e) => e.block.category === "bottom");
   if (top && bottom) {
     const step = Math.abs(top.lch.l - bottom.lch.l);
-    const same = top.block.color.hex === bottom.block.color.hex && !patternInk(top.block) && !patternInk(bottom.block);
+    // Everything that shows, so not with red stripes under the jacket.
+    const same = main.every(
+      (e) => e.block.category === "footwear" || (e.block.color.hex === top.block.color.hex && !patternInk(e.block)),
+    );
     if (same) {
       value += 6;
       note = `${cap(top.block.color.name.toLowerCase())} head to toe. It looks deliberate.`;
@@ -409,7 +412,7 @@ function nameFor(slots: OutfitSlots, blocks: Block[], byId: Map<string, Block>, 
   const options = [`${said ? piece : `${color} ${piece.toLowerCase()}`} day`];
   if (lower && lower.color.hex !== hero.color.hex) {
     options.push(`${color} on ${colorName(lower)}`, `${color} meets ${colorName(lower)}`);
-  } else if (lower && !patternInk(hero) && !patternInk(lower)) options.push(`${color} head to toe`);
+  } else if (lower && main.every((b) => b.color.hex === hero.color.hex && !patternInk(b))) options.push(`${color} head to toe`);
   if (hero.fit === "oversized") options.push(`Big ${piece.toLowerCase()}`);
   return pickFrom(options, rand)!;
 }

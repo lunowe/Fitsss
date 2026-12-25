@@ -334,12 +334,13 @@ final class TodayModel {
         disliked.contains(Self.cardKey(outfit, in: generation))
     }
 
-    /// The look this card was saved as: this session's save, or a look from
-    /// the same generation with the same pieces (saved earlier, or on the
-    /// web). Removing it in Looks makes the card savable again.
+    /// The look this card was saved as: this session's save, or a look with
+    /// the same pieces (saved earlier, or on the web, also in Mix: the server
+    /// keeps one look per set of pieces). Removing it in Looks makes the card
+    /// savable again.
     func savedLook(_ outfit: Outfit, in generation: GenerationResult, looks: LooksStore) -> Look? {
         if let id = savedLookIds[Self.cardKey(outfit, in: generation)], let look = looks.look(id) { return look }
-        return looks.looks.first { $0.generationId == generation.id && $0.slots == outfit.slots }
+        return looks.looks.first { $0.slots.hasSamePieces(as: outfit.slots) }
     }
 
     func isWorn(_ outfit: Outfit, in generation: GenerationResult, looks: LooksStore) -> Bool {

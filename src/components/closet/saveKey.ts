@@ -6,9 +6,10 @@
  * a reload. After that the next save is a new one, because adding a second
  * white tee later is not a retry.
  */
-const STORAGE_KEY = "fitsss-save";
+type Screen = "cart" | "starter";
 
-let attemptId: string | null = null;
+const attempts = new Map<Screen, string>();
+const storageKey = (screen: Screen) => `fitsss-save-${screen}`;
 
 /** Two 32-bit hashes of the text. It only tells one save from the next, so nothing stronger is needed. */
 function digest(text: string): string {
@@ -22,25 +23,25 @@ function digest(text: string): string {
   return [a, b].map((n) => (n >>> 0).toString(36)).join("-");
 }
 
-export function saveKeyFor(inputs: readonly unknown[]): string {
+export function saveKeyFor(screen: Screen, inputs: readonly unknown[]): string {
+  let id = attempts.get(screen) ?? null;
   try {
-    attemptId ??= window.sessionStorage.getItem(STORAGE_KEY);
+    id ??= window.sessionStorage.getItem(storageKey(screen));
   } catch {
     // Storage may be unavailable (private mode); the id still works in memory.
   }
-  if (!attemptId) {
-    attemptId = Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => n.toString(16).padStart(2, "0")).join("");
-    try {
-      window.sessionStorage.setItem(STORAGE_KEY, attemptId);
-    } catch {}
-  }
-  return `${attemptId}-${digest(JSON.stringify(inputs))}`;
+  id ??= Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => n.toString(16).padStart(2, "0")).join("");
+  attempts.set(screen, id);
+  try {
+    window.sessionStorage.setItem(storageKey(screen), id);
+  } catch {}
+  return `${id}-${digest(JSON.stringify(inputs))}`;
 }
 
-/** The server answered: whatever is saved next is a new save. */
-export function settleSave(): void {
-  attemptId = null;
+/** The server answered: whatever this screen saves next is a new save. */
+export function settleSave(screen: Screen): void {
+  attempts.delete(screen);
   try {
-    window.sessionStorage.removeItem(STORAGE_KEY);
+    window.sessionStorage.removeItem(storageKey(screen));
   } catch {}
 }

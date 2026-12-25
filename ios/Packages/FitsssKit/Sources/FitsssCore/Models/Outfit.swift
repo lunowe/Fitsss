@@ -25,6 +25,14 @@ nonisolated public struct OutfitSlots: Codable, Hashable, Sendable {
         self.accessories = accessories
     }
 
+    /// The same outfit, in whatever order the accessories were put on.
+    public func hasSamePieces(as other: OutfitSlots) -> Bool {
+        var (mine, theirs) = (self, other)
+        mine.accessories.sort()
+        theirs.accessories.sort()
+        return mine == theirs
+    }
+
     /// The block in a slot id from `Catalog.outfitSlots` (not accessories).
     public subscript(slot: String) -> String? {
         switch slot {

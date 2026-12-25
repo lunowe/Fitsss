@@ -27,6 +27,7 @@ import {
 import { streakAfterToday, type Streak } from "@/domain/log";
 import { recordOutfitEvent } from "@/server/feedback";
 import { generateOutfits, swapSlot } from "@/server/generate";
+import { forgetKept } from "@/components/mix/session";
 import { markWorn, saveLook, undoWorn } from "@/server/looks";
 import { getWeather } from "@/server/weather";
 import type { WeekBannerData } from "@/server/week-queries";
@@ -268,6 +269,7 @@ export function TodayScreen({
     setRewardOpen(false);
     act(async () => {
       await undoWorn(lookId);
+      forgetKept();
       patch(outfit.id, { worn: false });
       router.refresh();
     });

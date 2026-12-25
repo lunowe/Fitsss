@@ -270,7 +270,9 @@ async function runAnalysis(userId: string, id: string, auto: boolean): Promise<I
   }
   if (result.ok) return result;
 
-  await db.update(inspos).set({ analysisError: result.error, updatedAt: new Date() }).where(mine);
+  // Not set up is not a try: nothing was read or paid for, so the next visit may ask again.
+  const attempts = result.code === "not-configured" ? { analysisAttempts: 0 } : {};
+  await db.update(inspos).set({ analysisError: result.error, updatedAt: new Date(), ...attempts }).where(mine);
   return { ...result, inspoId: id };
 }
 

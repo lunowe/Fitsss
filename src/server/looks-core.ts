@@ -295,6 +295,7 @@ function sameLook(
   slots: Outfit["slots"],
   client: Pick<typeof db, "select"> = db,
 ) {
+  const { accessories = [], ...worn } = slots;
   return client
     .select()
     .from(looks)
@@ -302,7 +303,10 @@ function sameLook(
       and(
         eq(looks.userId, userId),
         isNull(looks.archivedAt),
-        sql`${looks.slots} = ${JSON.stringify(slots)}::jsonb`,
+        // Accessories are a set: a belt and a watch are the same as a watch and a belt.
+        sql`${looks.slots} - 'accessories' = ${JSON.stringify(worn)}::jsonb`,
+        sql`coalesce(${looks.slots} -> 'accessories', '[]') @> ${JSON.stringify(accessories)}::jsonb`,
+        sql`coalesce(${looks.slots} -> 'accessories', '[]') <@ ${JSON.stringify(accessories)}::jsonb`,
       ),
     )
     .orderBy(desc(looks.createdAt))
