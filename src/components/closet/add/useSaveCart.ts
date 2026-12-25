@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
 import { OFFLINE } from "../attempt";
@@ -13,8 +13,24 @@ import { useCart } from "./useCart";
 /** The server takes this many lines at once. */
 const BATCH = 60;
 
-/** One save at a time, whichever sheet started it: two would both send what is waiting. */
+/**
+ * One save at a time, whichever sheet started it: two would both send what is
+ * waiting. Shared, so every sheet shows that one is running.
+ */
 let saving = false;
+const watchers = new Set<() => void>();
+
+function setSaving(next: boolean) {
+  saving = next;
+  for (const watcher of watchers) watcher();
+}
+
+function watch(watcher: () => void) {
+  watchers.add(watcher);
+  return () => {
+    watchers.delete(watcher);
+  };
+}
 
 /**
  * Writes the waiting pieces to the closet. Whatever does not make it stays
@@ -23,17 +39,19 @@ let saving = false;
 export function useSaveCart(onSaved?: () => void) {
   const router = useRouter();
   const { lines, setQuantity } = useCart();
-  const [pending, setPending] = useState(false);
+  const pending = useSyncExternalStore(
+    watch,
+    () => saving,
+    () => false,
+  );
 
   async function save() {
     if (saving) return;
-    saving = true;
-    setPending(true);
+    setSaving(true);
     try {
       await saveWaiting();
     } finally {
-      saving = false;
-      setPending(false);
+      setSaving(false);
     }
   }
 
