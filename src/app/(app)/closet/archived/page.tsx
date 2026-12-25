@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Archive } from "lucide-react";
 
 import { ArchivedList } from "@/components/closet/ArchivedList";
+import { count } from "@/components/closet/labels";
 import { BackButton, EmptyState, LargeTitleHeader, Screen } from "@/components/shell";
 import { listBlocks } from "@/server/blocks-queries";
 import { applyUserCatalog } from "@/server/catalog-queries";
@@ -20,9 +21,7 @@ export default async function ArchivedPage() {
       <LargeTitleHeader
         leading={<BackButton href="/closet" label="Closet" />}
         title="Archived"
-        subtitle={
-          archived.length ? `${archived.length} ${archived.length === 1 ? "piece" : "pieces"}` : undefined
-        }
+        subtitle={archived.length ? count(archived.length, "piece") : undefined}
       />
       {archived.length === 0 ? (
         <EmptyState

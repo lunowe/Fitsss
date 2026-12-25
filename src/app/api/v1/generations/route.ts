@@ -7,16 +7,14 @@ import { generateOutfitsForUser, type GenerateErrorCode } from "@/server/generat
 const FAILURES: Record<Exclude<GenerateErrorCode, "invalid">, { status: number; code: Parameters<typeof failure>[1] }> = {
   "empty-closet": { status: 409, code: "empty_closet" },
   "too-few-pieces": { status: 409, code: "too_few_pieces" },
-  "not-configured": { status: 503, code: "not_configured" },
-  llm: { status: 502, code: "generation_failed" },
 };
 
 /**
  * POST /api/v1/generations — a `GenerationRequest`; answers with the
  * `GenerationResult` (201). Takes as long as the model does (tens of
  * seconds), so clients need a long timeout. A request the closet can't
- * support is a 409 (`empty_closet`, `too_few_pieces`); a model failure is a
- * 502 worth retrying.
+ * support is a 409 (`empty_closet`, `too_few_pieces`). When the model fails or
+ * the day's calls are used up, the built-in stylist answers instead.
  */
 export const POST = withUser(async (request, user) => {
   const body = await readJson(request);

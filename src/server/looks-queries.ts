@@ -10,6 +10,9 @@ type LookRow = typeof looks.$inferSelect;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+/** The newest looks a list shows. Older ones keep working by link. */
+const LIST_LIMIT = 300;
+
 /** An outfit the user saved, as read back from the database. */
 export interface Look {
   id: string;
@@ -54,7 +57,8 @@ export async function listLooksForUser(userId: string): Promise<Look[]> {
     .select()
     .from(looks)
     .where(and(eq(looks.userId, userId), isNull(looks.archivedAt)))
-    .orderBy(desc(looks.createdAt));
+    .orderBy(desc(looks.createdAt))
+    .limit(LIST_LIMIT);
 
   return rows.map(rowToLook);
 }

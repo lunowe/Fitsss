@@ -2,6 +2,7 @@
 
 import type { WeatherSnapshot } from "@/domain";
 import { conditionFromWeatherCode } from "@/lib/weather/codes";
+import { requireUser } from "@/lib/session";
 
 /**
  * Today's forecast from Open-Meteo (no key, no account) plus a best-effort
@@ -14,6 +15,7 @@ const REVERSE_GEOCODE_URL = "https://nominatim.openstreetmap.org/reverse";
 const USER_AGENT = "Fitsss/0.1 (personal wardrobe app)";
 
 const CACHE_TTL_MS = 30 * 60 * 1000;
+const CACHE_MAX_ENTRIES = 500;
 const GEOCODE_TIMEOUT_MS = 2000;
 const FORECAST_TIMEOUT_MS = 6000;
 
@@ -22,7 +24,23 @@ const cache = new Map<string, CacheEntry>();
 
 function cacheKey(lat: number, lon: number, now: Date): string {
   const day = now.toISOString().slice(0, 10);
-  return `${lat.toFixed(2)},${lon.toFixed(2)}:${day}`;
+  return `${lat},${lon}:${day}`;
+}
+
+/** About a kilometre: enough for weather, and no more than we tell anyone else. */
+function roundCoord(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/** A Map iterates in insertion order, so the first key is the oldest entry. */
+function remember(key: string, entry: CacheEntry): void {
+  cache.delete(key);
+  cache.set(key, entry);
+  while (cache.size > CACHE_MAX_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
 }
 
 function firstNumber(value: unknown): number | undefined {
@@ -57,17 +75,21 @@ export async function getWeather(input: {
   lat: number;
   lon: number;
 }): Promise<{ ok: true; weather: WeatherSnapshot } | { ok: false; error: string }> {
-  const { lat, lon } = input ?? {};
+  await requireUser();
+
+  const { lat: exactLat, lon: exactLon } = input ?? {};
   if (
-    typeof lat !== "number" ||
-    typeof lon !== "number" ||
-    !Number.isFinite(lat) ||
-    !Number.isFinite(lon) ||
-    Math.abs(lat) > 90 ||
-    Math.abs(lon) > 180
+    typeof exactLat !== "number" ||
+    typeof exactLon !== "number" ||
+    !Number.isFinite(exactLat) ||
+    !Number.isFinite(exactLon) ||
+    Math.abs(exactLat) > 90 ||
+    Math.abs(exactLon) > 180
   ) {
     return { ok: false, error: "Those coordinates do not look right." };
   }
+  const lat = roundCoord(exactLat);
+  const lon = roundCoord(exactLon);
 
   const now = new Date();
   const key = cacheKey(lat, lon, now);
@@ -126,6 +148,6 @@ export async function getWeather(input: {
     place,
   };
 
-  cache.set(key, { at: now.getTime(), weather });
+  remember(key, { at: now.getTime(), weather });
   return { ok: true, weather };
 }

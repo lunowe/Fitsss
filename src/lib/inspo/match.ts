@@ -59,6 +59,12 @@ export const TYPE_FAMILIES: Record<string, readonly string[]> = {
   fullbody: ["dress", "jumpsuit"],
 };
 
+/**
+ * Categories whose types do different jobs. Same colour and same category is
+ * not enough here: a belt does not stand in for a cap, nor a sandal for a boot.
+ */
+const STRICT_CATEGORIES: ReadonlySet<Category> = new Set(["accessory", "footwear", "outerwear"]);
+
 const FAMILY_BY_TYPE = new Map<string, string>();
 for (const [family, ids] of Object.entries(TYPE_FAMILIES)) {
   for (const id of ids) FAMILY_BY_TYPE.set(id, family);
@@ -72,6 +78,7 @@ export function familyForType(typeId: string): string | undefined {
 /* Similarity                                                          */
 /* ------------------------------------------------------------------ */
 
+const UNRELATED_TYPE_SCORE = 0.3;
 const MAX_RGB_DISTANCE = Math.sqrt(3) * 255;
 
 function rgb(hex: string): [number, number, number] {
@@ -87,7 +94,15 @@ export function typeScore(pieceTypeId: string, blockTypeId: string): number {
   const a = familyForType(pieceTypeId);
   const b = familyForType(blockTypeId);
   if (a && b && a === b) return 0.7;
-  return 0.3;
+  return UNRELATED_TYPE_SCORE;
+}
+
+/** Whether a block may stand in for a pictured piece at all, before scoring. */
+function canStandIn(piece: InspoPiece, block: Block): boolean {
+  return (
+    !STRICT_CATEGORIES.has(piece.category) ||
+    typeScore(piece.typeId, block.typeId) > UNRELATED_TYPE_SCORE
+  );
 }
 
 export function colorScore(piece: InspoPiece, block: Block): number {
@@ -186,7 +201,7 @@ export function matchInspoToCloset(analysis: InspoAnalysis, blocks: Block[]): In
 
     let best: { blockId: string; score: number } | null = null;
     for (const block of byCategory.get(piece.category) ?? []) {
-      if (used.has(block.id)) continue;
+      if (used.has(block.id) || !canStandIn(piece, block)) continue;
       const score = similarity(piece, block);
       if (!best || score > best.score) best = { blockId: block.id, score };
     }

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { MAX_ACCESSORIES } from "@/domain";
 
 import {
   normalizeWeather,
+  slotsMatchCategories,
   unknownBlockIds,
   validateLookName,
   validateOutfitSlots,
@@ -50,6 +52,17 @@ describe("validateOutfitSlots", () => {
       ok: false,
       errors: ["An outfit needs a top and a bottom, or a full-body piece"],
     });
+  });
+
+  it("drops anything that is not a block id", () => {
+    expect(validateOutfitSlots({ top: "x".repeat(5000), bottom: BOTTOM, footwear: SHOES }).ok).toBe(false);
+    expect(validateOutfitSlots({ top: TOP, bottom: BOTTOM, footwear: "shoes" }).ok).toBe(false);
+  });
+
+  it("caps the accessories", () => {
+    const accessories = Array.from({ length: 50 }, (_, i) => `55555555-5555-4555-8555-${String(i).padStart(12, "0")}`);
+    const result = validateOutfitSlots({ top: TOP, bottom: BOTTOM, footwear: SHOES, accessories });
+    expect(result.ok && result.value.accessories.length).toBe(MAX_ACCESSORIES);
   });
 
   it("de-duplicates accessories and ignores non-strings", () => {
@@ -137,6 +150,23 @@ describe("validateLookName", () => {
       ok: false,
       errors: ["Keep the name under 60 characters"],
     });
+  });
+});
+
+describe("slotsMatchCategories", () => {
+  const categories = new Map([
+    [TOP, "top"],
+    [BOTTOM, "bottom"],
+    [SHOES, "footwear"],
+    [CAP, "accessory"],
+  ]);
+
+  it("wants every piece in a slot of its own kind", () => {
+    const good = { top: TOP, bottom: BOTTOM, footwear: SHOES, accessories: [CAP] };
+    expect(slotsMatchCategories(good, categories)).toBe(true);
+    expect(slotsMatchCategories({ ...good, top: BOTTOM, bottom: TOP }, categories)).toBe(false);
+    expect(slotsMatchCategories({ ...good, footwear: CAP }, categories)).toBe(false);
+    expect(slotsMatchCategories({ ...good, accessories: [TOP] }, categories)).toBe(false);
   });
 });
 

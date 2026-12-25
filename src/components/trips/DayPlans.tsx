@@ -2,7 +2,7 @@
 
 import { ArrowLeftRight, Lightbulb } from "lucide-react";
 
-import { OutfitFlatLay } from "@/components/outfit";
+import { OutfitSheet } from "@/components/outfit";
 import { CONDITION_ICON } from "@/components/today/conditions";
 import { InsetGroup } from "@/components/shell";
 import { type Block, type TripDayWeather, type TripPlan } from "@/domain";
@@ -16,7 +16,7 @@ export interface SwapTarget {
 }
 
 /**
- * One section a day: the date and its weather, the outfit as a flat lay with
+ * One section a day: the date and its weather, the outfit on its paper with
  * its name, why it works and the tip, then its pieces, each a row that offers
  * to swap it. A slot whose piece has left the closet keeps its row so that
  * day can be fixed without packing again.
@@ -48,7 +48,7 @@ export function DayPlans({
             <InsetGroup className="mx-4">
               <div>
                 <div className="flex gap-3 p-3">
-                  <OutfitFlatLay blocks={blocks} slots={day.outfit.slots} size="sm" className="w-[132px] shrink-0" />
+                  <OutfitSheet blocks={blocks} slots={day.outfit.slots} className="w-[132px] shrink-0 self-start rounded-[20px]" />
                   <div className="min-w-0 flex-1 py-0.5">
                     <h3 className="text-headline text-label">{day.outfit.name}</h3>
                     {day.outfit.why ? <p className="mt-1 text-subhead text-label-2">{day.outfit.why}</p> : null}

@@ -3,7 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { blocks, inspos, styles } from "@/db/schema";
+import { blocks, inspos, styles, user } from "@/db/schema";
 import {
   applyCatalogExtension,
   cleanText,
@@ -28,7 +28,7 @@ import {
   resolveImageUrl,
   type ImageMime,
 } from "@/lib/inspo";
-import { callStructured, providerConfigured, type StructuredErrorCode } from "@/lib/llm/provider";
+import { callStructured, providerConfigured, userFacingLlmError, type StructuredErrorCode } from "@/lib/llm/provider";
 import { isUuid } from "@/lib/llm/generation-request";
 import { rowToBlock } from "@/server/blocks-queries";
 import { loadCatalogExtension } from "@/server/catalog-queries";
@@ -40,6 +40,7 @@ import {
   listInsposForStyleAndUser,
   rowToInspo,
 } from "@/server/inspo-queries";
+import { consumeQuota } from "@/server/usage";
 
 /**
  * Inspiration pictures: ingest, vision analysis, closet matching.
@@ -49,8 +50,19 @@ import {
  * without a browser, and the thin actions in inspo.ts only resolve the session.
  */
 
-export type InspoErrorCode = "invalid" | "fetch" | "not-configured" | "llm" | "too-large" | "not-found";
-export type InspoError = { ok: false; error: string; code: InspoErrorCode };
+export type InspoErrorCode =
+  | "invalid"
+  | "fetch"
+  | "not-configured"
+  | "llm"
+  | "too-large"
+  | "not-found"
+  /** The day's picture reads are used up. */
+  | "quota"
+  /** No room for another picture. */
+  | "limit";
+/** `inspoId` is set when the picture was stored and only reading it failed. */
+export type InspoError = { ok: false; error: string; code: InspoErrorCode; inspoId?: string };
 export type InspoResult = { ok: true; inspo: Inspo } | InspoError;
 
 /** Uploads are resized on the client; anything past this is a bug or an attack. */
@@ -58,6 +70,8 @@ export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 /** Reference looks pulled into a style's prompt. */
 export const MAX_STYLE_REFERENCES = 4;
 export const MAX_NOTE_LENGTH = 500;
+/** Each picture is a few hundred kilobytes in the database. */
+export const MAX_INSPOS = 100;
 
 const MAX_TOKENS = 3000;
 
@@ -82,6 +96,8 @@ async function loadActiveBlocks(userId: string): Promise<Block[]> {
 /* Create                                                              */
 /* ------------------------------------------------------------------ */
 
+const FULL = fail("limit", `You can keep ${MAX_INSPOS} pictures. Delete one to make room.`);
+
 /** A stored picture: new, or the one already there with the same bytes. */
 export type StoreInspoResult = { ok: true; inspo: Inspo; existing: boolean } | InspoError;
 
@@ -101,22 +117,25 @@ function cleanSourceUrl(value: string | null | undefined): string | null {
 /**
  * Stores the bytes, unless this person already has exactly this picture:
  * then that one comes back. A retried upload whose answer was lost, a
- * double tap or the same pin shared twice all end as one inspo.
+ * double tap or the same pin shared twice all end as one inspo. Refused when
+ * there is no room for a new one.
  */
 async function insertInspo(
   userId: string,
   input: { bytes: Buffer; mime: ImageMime; width: number; height: number; sourceUrl: string | null },
-): Promise<{ inspo: Inspo; existing: boolean }> {
+): Promise<StoreInspoResult> {
   const imageHash = createHash("sha256").update(input.bytes).digest("hex");
-  return db.transaction(async (tx) => {
-    // Two sends of the same picture take turns, so the second finds the first.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`inspo:${userId}:${imageHash}`}))`);
+  return db.transaction(async (tx): Promise<StoreInspoResult> => {
+    // Locks the user row, so uploads take turns: the second send of a picture
+    // finds the first, and parallel ones are counted one after the other.
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("no key update");
     const [found] = await tx
       .select(inspoColumns)
       .from(inspos)
       .where(and(eq(inspos.userId, userId), eq(inspos.imageHash, imageHash)))
       .limit(1);
-    if (found) return { inspo: rowToInspo(found), existing: true };
+    if (found) return { ok: true, inspo: rowToInspo(found), existing: true };
+    if ((await tx.$count(inspos, eq(inspos.userId, userId))) >= MAX_INSPOS) return FULL;
 
     const [row] = await tx
       .insert(inspos)
@@ -130,7 +149,7 @@ async function insertInspo(
         height: input.height,
       })
       .returning(inspoColumns);
-    return { inspo: rowToInspo(row), existing: false };
+    return { ok: true, inspo: rowToInspo(row), existing: false };
   });
 }
 
@@ -147,7 +166,7 @@ export async function storeInspoFromUrlForUser(userId: string, url: string): Pro
 
   const { bytes, mime, width, height, imageUrl } = resolved.image;
   const sourceUrl = cleanSourceUrl(link) ?? cleanSourceUrl(imageUrl);
-  return { ok: true, ...(await insertInspo(userId, { bytes, mime, width, height, sourceUrl })) };
+  return insertInspo(userId, { bytes, mime, width, height, sourceUrl });
 }
 
 /**
@@ -169,16 +188,13 @@ export async function storeInspoFromImageForUser(
   const info = readImageInfo(bytes);
   if (!info || !looksComplete(bytes, info.mime)) return fail("invalid", "That picture could not be read.");
 
-  return {
-    ok: true,
-    ...(await insertInspo(userId, {
-      bytes,
-      mime: info.mime,
-      width: info.width,
-      height: info.height,
-      sourceUrl: cleanSourceUrl(input.sourceUrl),
-    })),
-  };
+  return insertInspo(userId, {
+    bytes,
+    mime: info.mime,
+    width: info.width,
+    height: info.height,
+    sourceUrl: cleanSourceUrl(input.sourceUrl),
+  });
 }
 
 /** Stored, then read straight away: what the web's add screen waits for. */
@@ -210,15 +226,23 @@ export async function createInspoFromImageForUser(
  * Looks at the picture and matches what it sees against the closet. Safe to
  * re-run: the newest analysis and match replace whatever was stored, which is
  * what makes "re-analyse" a sensible button after the closet has grown.
+ *
+ * A failure is stored on the row, so the page can say what went wrong without
+ * paying to find out again. `auto` marks a run nobody asked for: it only goes
+ * ahead when the picture has never been tried.
  */
-export async function analyzeInspoForUser(userId: string, id: string): Promise<InspoResult> {
+export async function analyzeInspoForUser(
+  userId: string,
+  id: string,
+  { auto = false }: { auto?: boolean } = {},
+): Promise<InspoResult> {
   if (!isInspoId(id)) return fail("not-found", "That picture is gone.");
   // Two screens (or two devices) opening the same unread picture share one
   // model call instead of paying for two and racing to store them.
   const key = `${userId}:${id.toLowerCase()}`;
   const running = analysing.get(key);
   if (running) return running;
-  const analysis = runAnalysis(userId, id).finally(() => analysing.delete(key));
+  const analysis = runAnalysis(userId, id, auto).finally(() => analysing.delete(key));
   analysing.set(key, analysis);
   return analysis;
 }
@@ -226,20 +250,50 @@ export async function analyzeInspoForUser(userId: string, id: string): Promise<I
 /** Analyses in progress in this process, by user and picture. */
 const analysing = new Map<string, Promise<InspoResult>>();
 
-async function runAnalysis(userId: string, id: string): Promise<InspoResult> {
+async function runAnalysis(userId: string, id: string, auto: boolean): Promise<InspoResult> {
+  const mine = and(eq(inspos.id, id), eq(inspos.userId, userId));
 
+  // Counted before the attempt: two tabs opening the same page run it once.
   const [row] = await db
-    .select({ id: inspos.id, image: inspos.image, mime: inspos.mime })
+    .update(inspos)
+    .set({ analysisAttempts: sql`${inspos.analysisAttempts} + 1`, analysisError: null })
+    .where(auto ? and(mine, eq(inspos.analysisAttempts, 0), isNull(inspos.analysis)) : mine)
+    .returning({ image: inspos.image });
+  if (!row) return auto ? lastAttempt(userId, id) : fail("not-found", "That picture is gone.");
+
+  let result: InspoResult;
+  try {
+    result = await readPicture(userId, id, row.image);
+  } catch (error) {
+    console.warn("[inspo] analysis failed:", error);
+    result = fail("llm", "Reading the picture did not work. Try again.");
+  }
+  if (result.ok) return result;
+
+  await db.update(inspos).set({ analysisError: result.error, updatedAt: new Date() }).where(mine);
+  return { ...result, inspoId: id };
+}
+
+/** What an automatic run reports when the picture has already been tried. */
+async function lastAttempt(userId: string, id: string): Promise<InspoResult> {
+  const [row] = await db
+    .select({ ...inspoColumns, analysisError: inspos.analysisError })
     .from(inspos)
     .where(and(eq(inspos.id, id), eq(inspos.userId, userId)))
     .limit(1);
   if (!row) return fail("not-found", "That picture is gone.");
+  if (row.analysis) return { ok: true, inspo: rowToInspo(row) };
+  return {
+    ...fail("llm", row.analysisError ?? "This picture has not been read yet. Try again in a moment."),
+    inspoId: id,
+  };
+}
 
+async function readPicture(userId: string, id: string, image: Buffer): Promise<InspoResult> {
   const llm = await getLlmSettingsForUser(userId);
   const mock = llm.provider === "mock";
-  if (!mock) {
-    const configured = providerConfigured(llm);
-    if (!configured.ok) return fail("not-configured", configured.error);
+  if (!mock && !providerConfigured(llm).ok) {
+    return fail("not-configured", "Reading pictures is unavailable right now.");
   }
 
   const owned = await loadActiveBlocks(userId);
@@ -256,8 +310,11 @@ async function runAnalysis(userId: string, id: string): Promise<InspoResult> {
     analysis = buildMockAnalysis(owned);
     match = matchInspoToCloset(analysis, owned);
   } else {
-    const info = readImageInfo(row.image);
+    const info = readImageInfo(image);
     if (!info) return fail("invalid", "That picture could not be read.");
+
+    const quota = await consumeQuota(userId, "vision");
+    if (!quota.ok) return fail("quota", quota.error);
 
     applyCatalogExtension(extension);
     const vocabulary = buildVocabulary();
@@ -270,7 +327,7 @@ async function runAnalysis(userId: string, id: string): Promise<InspoResult> {
         system: INSPO_SYSTEM_PROMPT,
         user: [
           { type: "text", text: vocabulary },
-          { type: "image", mime: info.mime, base64: row.image.toString("base64") },
+          { type: "image", mime: info.mime, base64: image.toString("base64") },
           { type: "text", text: INSPO_INSTRUCTION },
         ],
         schema: inspoAnalysisSchema,
@@ -284,7 +341,7 @@ async function runAnalysis(userId: string, id: string): Promise<InspoResult> {
       if (answer.code === "refusal") {
         return fail("llm", "That picture was declined. Try another one.");
       }
-      return fail(toInspoCode(answer.code), answer.error);
+      return fail(toInspoCode(answer.code), userFacingLlmError(answer));
     }
 
     applyCatalogExtension(extension);

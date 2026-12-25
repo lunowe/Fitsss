@@ -1,11 +1,12 @@
 import "server-only";
 
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { blocks, generations, outfitEvents, styles, tasteNotes } from "@/db/schema";
 import { outfitBlockIds, type Outfit, type WeatherSnapshot } from "@/domain";
-import { callStructured, providerConfigured, type StructuredErrorCode } from "@/lib/llm/provider";
+import { callStructured, providerConfigured, userFacingLlmError, type StructuredErrorCode } from "@/lib/llm/provider";
 import { isUuid } from "@/lib/llm/generation-request";
+import type { LlmSettings } from "@/lib/settings/llm";
 import { getLlmSettingsForUser } from "@/server/settings-queries";
 import {
   MAX_DISMISSED,
@@ -33,6 +34,7 @@ import {
   type TasteProfile,
   refreshCandidates,
 } from "@/lib/taste";
+import { consumeQuota } from "@/server/usage";
 
 /**
  * Taste memory, keyed by user id.
@@ -54,6 +56,9 @@ export const REFRESH_EVENT_THRESHOLD = 5;
 /** A profile older than this is refreshed as soon as anything new arrives. */
 export const REFRESH_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** A refresh that has not reported back after this long is taken for dead. */
+const REFRESH_CLAIM_MS = 2 * 60 * 1000;
+
 const MAX_TOKENS = 2000;
 const OVERALL = "__overall__";
 
@@ -67,7 +72,7 @@ function isActiveStyle(ctx: TasteContext, styleId: string): boolean {
   return ctx.activeStyles.some((style) => style.id === styleId);
 }
 
-export type TasteRefreshErrorCode = "not-configured" | "too-few-events" | "llm" | "not-found";
+export type TasteRefreshErrorCode = "not-configured" | "too-few-events" | "llm" | "busy" | "quota" | "not-found";
 
 export type TasteRefreshResult =
   | { ok: true; profile: TasteProfile }
@@ -94,7 +99,10 @@ interface NotesRow {
 }
 
 interface TasteContext {
+  /** The newest MAX_EVENTS, oldest first. */
   events: TasteEventRow[];
+  /** All events on file, keyed like `notes`. The overall count includes every style. */
+  totals: Map<string, number>;
   /** Every block the user owns, archived included: labels outlive the closet. */
   blocks: { id: string; label: string }[];
   /** Keyed by style id, or `__overall__`. */
@@ -112,7 +120,7 @@ function tempOf(request: unknown): number | null {
 }
 
 async function loadTasteContext(userId: string): Promise<TasteContext> {
-  const [eventRows, blockRows, noteRows, styleRows] = await Promise.all([
+  const [eventRows, totalRows, blockRows, noteRows, styleRows] = await Promise.all([
     db
       .select({
         type: outfitEvents.type,
@@ -129,6 +137,11 @@ async function loadTasteContext(userId: string): Promise<TasteContext> {
       .where(eq(outfitEvents.userId, userId))
       .orderBy(desc(outfitEvents.createdAt))
       .limit(MAX_EVENTS),
+    db
+      .select({ styleId: outfitEvents.styleId, total: count() })
+      .from(outfitEvents)
+      .where(eq(outfitEvents.userId, userId))
+      .groupBy(outfitEvents.styleId),
     db.select({ id: blocks.id, label: blocks.label }).from(blocks).where(eq(blocks.userId, userId)),
     db
       .select({
@@ -161,6 +174,12 @@ async function loadTasteContext(userId: string): Promise<TasteContext> {
     }))
     .reverse();
 
+  const totals = new Map<string, number>([[OVERALL, 0]]);
+  for (const row of totalRows) {
+    totals.set(OVERALL, (totals.get(OVERALL) ?? 0) + row.total);
+    if (row.styleId) totals.set(row.styleId, row.total);
+  }
+
   const notes = new Map<string, NotesRow>();
   for (const row of noteRows) {
     notes.set(row.styleId ?? OVERALL, {
@@ -178,6 +197,7 @@ async function loadTasteContext(userId: string): Promise<TasteContext> {
 
   return {
     events,
+    totals,
     blocks: blockRows,
     notes,
     activeStyles: styleRows
@@ -206,11 +226,42 @@ function profileFrom(ctx: TasteContext, styleId: string | null): TasteProfile {
     lines: notes.lines,
     avoid: notes.avoid,
     eventCount: notes.eventCount,
-    totalEvents: scopedEvents(ctx, styleId).length,
+    totalEvents: ctx.totals.get(styleId ?? OVERALL) ?? 0,
     lastRefreshedAt: notes.lastRefreshedAt ? notes.lastRefreshedAt.toISOString() : null,
     favorites: topFavorites(aff),
     skipped: topSkipped(aff),
   };
+}
+
+/** Events in scope, optionally only those newer than `since`. */
+async function countEvents(userId: string, styleId: string | null, since: Date | null = null): Promise<number> {
+  return db.$count(
+    outfitEvents,
+    and(
+      eq(outfitEvents.userId, userId),
+      styleId ? eq(outfitEvents.styleId, styleId) : undefined,
+      since ? gt(outfitEvents.createdAt, since) : undefined,
+    ),
+  );
+}
+
+/** How much is behind the notes, without loading any of it. */
+export async function getTasteCountsForUser(
+  userId: string,
+  styleId: string | null,
+): Promise<{ events: number; lines: number }> {
+  const scope = scopeOf(styleId);
+  const [events, [notes]] = await Promise.all([
+    countEvents(userId, scope),
+    db
+      .select({
+        lines: sql<number>`jsonb_array_length(${tasteNotes.lines}) + jsonb_array_length(${tasteNotes.avoid})`,
+      })
+      .from(tasteNotes)
+      .where(scopeWhere(userId, scope))
+      .limit(1),
+  ]);
+  return { events, lines: notes?.lines ?? 0 };
 }
 
 export async function getTasteProfileForUser(
@@ -229,7 +280,7 @@ export async function getTasteOverviewForUser(userId: string): Promise<{
   const ctx = await loadTasteContext(userId);
   const byStyle: Record<string, TasteProfile> = {};
   for (const style of ctx.activeStyles) byStyle[style.id] = profileFrom(ctx, style.id);
-  return { overall: profileFrom(ctx, null), byStyle, totalEvents: ctx.events.length };
+  return { overall: profileFrom(ctx, null), byStyle, totalEvents: ctx.totals.get(OVERALL) ?? 0 };
 }
 
 /* ------------------------------------------------------------------ */
@@ -376,6 +427,35 @@ async function changeNotes(
   });
 }
 
+/** Marks a refresh as running. Null when another process already runs one. */
+async function claimRefresh(userId: string, styleId: string | null): Promise<Date | null> {
+  // The conflict is on an expression index, which drizzle cannot name; any conflict means the row is there.
+  await db.insert(tasteNotes).values({ userId, styleId }).onConflictDoNothing();
+  const now = new Date();
+  const [claimed] = await db
+    .update(tasteNotes)
+    .set({ refreshStartedAt: now })
+    .where(
+      and(
+        scopeWhere(userId, styleId),
+        or(
+          isNull(tasteNotes.refreshStartedAt),
+          lt(tasteNotes.refreshStartedAt, new Date(now.getTime() - REFRESH_CLAIM_MS)),
+        ),
+      ),
+    )
+    .returning({ id: tasteNotes.id });
+  return claimed ? now : null;
+}
+
+/** Only ever gives back its own claim, never one that has since taken over. */
+async function releaseRefresh(userId: string, styleId: string | null, claim: Date): Promise<void> {
+  await db
+    .update(tasteNotes)
+    .set({ refreshStartedAt: null })
+    .where(and(scopeWhere(userId, styleId), eq(tasteNotes.refreshStartedAt, claim)));
+}
+
 /* ------------------------------------------------------------------ */
 /* Refresh                                                             */
 /* ------------------------------------------------------------------ */
@@ -413,7 +493,7 @@ export async function refreshTasteNotesForUser(
   const key = `${userId}:${scope ?? OVERALL}`;
   const running = refreshing.get(key);
   if (running) return running;
-  const refresh = runRefresh(userId, scope).finally(() => refreshing.delete(key));
+  const refresh = startRefresh(userId, scope).finally(() => refreshing.delete(key));
   refreshing.set(key, refresh);
   return refresh;
 }
@@ -421,10 +501,12 @@ export async function refreshTasteNotesForUser(
 /** Refreshes in progress in this process, by user and scope. */
 const refreshing = new Map<string, Promise<TasteRefreshResult>>();
 
-async function runRefresh(userId: string, scope: string | null): Promise<TasteRefreshResult> {
+async function startRefresh(userId: string, scope: string | null): Promise<TasteRefreshResult> {
   const llm = await getLlmSettingsForUser(userId);
   const mock = llm.provider === "mock";
 
+  // Taken before the events are read: whatever arrives from here on is new.
+  const refreshedAt = new Date();
   const ctx = await loadTasteContext(userId);
   if (scope && !isActiveStyle(ctx, scope)) {
     return { ok: false, code: "not-found", error: "That style is gone." };
@@ -442,11 +524,30 @@ async function runRefresh(userId: string, scope: string | null): Promise<TasteRe
     };
   }
 
-  if (!mock) {
-    const configured = providerConfigured(llm);
-    if (!configured.ok) return { ok: false, code: "not-configured", error: configured.error };
+  if (!mock && !providerConfigured(llm).ok) {
+    return { ok: false, code: "not-configured", error: "Learning your taste is unavailable right now." };
   }
 
+  const claim = await claimRefresh(userId, scope);
+  if (!claim) {
+    return { ok: false, code: "busy", error: "Your notes are being updated right now. Look again in a moment." };
+  }
+  try {
+    return await runRefresh(userId, scope, ctx, inScope, refreshedAt, llm);
+  } finally {
+    await releaseRefresh(userId, scope, claim);
+  }
+}
+
+async function runRefresh(
+  userId: string,
+  scope: string | null,
+  ctx: TasteContext,
+  inScope: TasteEventRow[],
+  refreshedAt: Date,
+  llm: LlmSettings,
+): Promise<TasteRefreshResult> {
+  const mock = llm.provider === "mock";
   const existing = ctx.notes.get(scope ?? OVERALL) ?? EMPTY_NOTES;
   const labels = new Map(ctx.blocks.map((b) => [b.id, b.label]));
   const aff = computeAffinity(ctx.events, { styleId: scope });
@@ -459,6 +560,9 @@ async function runRefresh(userId: string, scope: string | null): Promise<TasteRe
     produced = mockTasteLines(aff, labels);
     model = "mock";
   } else {
+    const quota = await consumeQuota(userId, "taste");
+    if (!quota.ok) return { ok: false, code: "quota", error: quota.error };
+
     const style = scope ? ctx.styleById.get(scope) : undefined;
     const user = buildTasteUserMessage({
       scope: style ? { styleName: style.name, styleDescription: style.description } : null,
@@ -486,15 +590,15 @@ async function runRefresh(userId: string, scope: string | null): Promise<TasteRe
     );
 
     if (!answer.ok) {
-      return { ok: false, code: toTasteCode(answer.code), error: answer.error };
+      return { ok: false, code: toTasteCode(answer.code), error: userFacingLlmError(answer) };
     }
 
     model = answer.model;
     produced = { lines: answer.value.lines, avoid: answer.value.avoid };
   }
 
-  const refreshedAt = new Date();
   const nowIso = refreshedAt.toISOString();
+  const eventCount = ctx.totals.get(scope ?? OVERALL) ?? inScope.length;
   // Merged into the notes as they are now: the person may have added or
   // removed a line while the model was thinking.
   const written = await changeNotes(userId, scope, (current) => {
@@ -513,7 +617,7 @@ async function runRefresh(userId: string, scope: string | null): Promise<TasteRe
       nowIso,
       MAX_LEARNED_AVOID,
     );
-    return { lines, avoid, eventCount: inScope.length, lastRefreshedAt: refreshedAt, model };
+    return { lines, avoid, eventCount, lastRefreshedAt: refreshedAt, model };
   });
   if (!written.ok) return { ok: false, code: "llm", error: written.error };
 
@@ -523,8 +627,8 @@ async function runRefresh(userId: string, scope: string | null): Promise<TasteRe
       styleId: scope,
       lines: written.notes.lines,
       avoid: written.notes.avoid,
-      eventCount: inScope.length,
-      totalEvents: inScope.length,
+      eventCount,
+      totalEvents: eventCount,
       lastRefreshedAt: nowIso,
       favorites: topFavorites(aff),
       skipped: topSkipped(aff),
@@ -540,12 +644,18 @@ export async function maybeRefreshTasteNotesForUser(
   userId: string,
   styleId: string | null,
 ): Promise<boolean> {
-  const profile = await getTasteProfileForUser(userId, styleId);
-  const fresh = profile.totalEvents - profile.eventCount;
-  if (fresh <= 0) return false;
+  const scope = scopeOf(styleId);
+  const [notes] = await db
+    .select({ lastRefreshedAt: tasteNotes.lastRefreshedAt })
+    .from(tasteNotes)
+    .where(scopeWhere(userId, scope))
+    .limit(1);
+  const last = notes?.lastRefreshedAt ?? null;
 
-  const age = profile.lastRefreshedAt ? Date.now() - Date.parse(profile.lastRefreshedAt) : Infinity;
-  const due = fresh >= REFRESH_EVENT_THRESHOLD || age > REFRESH_MAX_AGE_MS;
+  const fresh = await countEvents(userId, scope, last);
+  const due = last
+    ? fresh >= REFRESH_EVENT_THRESHOLD || (fresh > 0 && Date.now() - last.getTime() > REFRESH_MAX_AGE_MS)
+    : fresh >= MIN_EVENTS_FOR_REFRESH;
   if (!due) return false;
 
   const result = await refreshTasteNotesForUser(userId, styleId);

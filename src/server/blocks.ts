@@ -18,11 +18,21 @@ import {
  * wrappers add the session and the cache invalidation the web app needs.
  */
 
+/** The web saves its cart in batches of this many; the native app sends one save with a key. */
+const MAX_BLOCKS_PER_CALL = 60;
+
 export async function createBlocks(inputs: unknown[]): Promise<CreateBlocksResult> {
   const currentUser = await requireUser();
-  // Without an idempotency key the outcome is always a result.
+  if (!Array.isArray(inputs)) return { created: [], failed: [] };
+  if (inputs.length > MAX_BLOCKS_PER_CALL) {
+    const errors = [`Add up to ${MAX_BLOCKS_PER_CALL} pieces at a time.`];
+    return { created: [], failed: inputs.map((_, index) => ({ index, errors })) };
+  }
   const outcome = await createBlocksForUser(currentUser.id, inputs);
-  const result = outcome.ok ? outcome.result : { created: [], failed: [] };
+  // Without an idempotency key, the one refusal left is input nested too deep to read.
+  const result = outcome.ok
+    ? outcome.result
+    : { created: [], failed: inputs.map((_, index) => ({ index, errors: ["That could not be read."] })) };
   if (result.created.length > 0) revalidateCloset();
   return result;
 }

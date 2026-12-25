@@ -815,13 +815,12 @@ export const CATALOG: readonly PieceType[] = [
  * signed-in user added: custom categories, custom piece types and artwork
  * overrides (see `./catalog-extension` for the shapes and validators).
  *
- * The registry is module level, which is safe here because Fitsss is a
- * single-user app: every request in a process belongs to the same person, so
- * concurrent requests share the same extension. The server applies it at the
- * start of each request that reads the catalog (`withCatalog` /
- * `applyUserCatalog` in `src/server/catalog-queries.ts`), and the client gets
- * it from `CatalogProvider`, which applies it during render before any child
- * reads `getPieceType`.
+ * The registry is module level, so on the server it is shared by every request
+ * in the process. Only admins can add to a catalog, and server code applies the
+ * right extension (`applyCatalogExtension`) immediately before it reads, with no
+ * `await` in between, so one person's types never stand in for another's. The
+ * client gets it from `CatalogProvider`, which applies it during render before
+ * any child reads `getPieceType`.
  */
 
 const builtInById = new Map(CATALOG.map((t) => [t.id, t]));

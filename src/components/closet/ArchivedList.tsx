@@ -1,107 +1,102 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { InsetGroup, Row, SectionFooter, Sheet } from "@/components/shell";
-import { Silhouette } from "@/components/silhouettes";
+import { SectionFooter, Sheet } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import type { Block } from "@/domain";
+import { cn } from "@/lib/utils";
 import { deleteBlock, restoreBlock } from "@/server/blocks";
 
+import { Garment } from "./Garment";
+import { OFFLINE, attempt } from "./attempt";
 import { colorLineOf, headlineOf } from "./labels";
 
 /** Archived pieces, each restorable or deletable for good. */
 export function ArchivedList({ blocks }: { blocks: Block[] }) {
   const router = useRouter();
   const [target, setTarget] = useState<Block | null>(null);
-  const [pending, startTransition] = useTransition();
+  /** The piece being restored or deleted right now. */
+  const [busy, setBusy] = useState<string | null>(null);
 
-  function restore(block: Block) {
-    startTransition(async () => {
-      const result = await restoreBlock(block.id);
-      toast(result.ok ? "Restored to your closet" : "Could not restore this piece");
-      router.refresh();
-    });
+  async function restore(block: Block) {
+    setBusy(block.id);
+    const result = await attempt(() => restoreBlock(block.id));
+    setBusy(null);
+    if (!result?.ok) {
+      toast.error(result ? "Your closet is full. Archive something first" : OFFLINE);
+      return;
+    }
+    toast("Back in your closet");
+    router.refresh();
   }
 
-  function confirmDelete() {
+  async function confirmDelete() {
     if (!target) return;
-    const id = target.id;
-    startTransition(async () => {
-      const result = await deleteBlock(id);
-      setTarget(null);
-      toast(result.ok ? "Deleted" : "Could not delete this piece");
-      router.refresh();
-    });
+    setBusy(target.id);
+    const result = await attempt(() => deleteBlock(target.id));
+    setBusy(null);
+    if (!result) {
+      toast.error(OFFLINE);
+      return;
+    }
+    setTarget(null);
+    toast(result.ok ? "Deleted" : "This piece was already deleted");
+    router.refresh();
   }
 
   return (
     <>
-      <InsetGroup className="mx-4">
-        {blocks.map((block) => (
-          <Row
-            key={block.id}
-            leading={
-              <span className="flex size-9 items-center justify-center rounded-lg bg-card-2">
-                <Silhouette
-                  typeId={block.typeId}
-                  variant={block.variant}
-                  color={block.color.hex}
-                  secondaryColor={block.secondaryColor?.hex}
-                  fit={block.fit}
-                  pattern={block.pattern}
-                  patternColor={block.patternColor?.hex}
-                  size={26}
-                />
-              </span>
-            }
-            title={headlineOf(block)}
-            subtitle={colorLineOf(block)}
-            trailing={
-              <span className="flex items-center">
-                <button
-                  type="button"
-                  onClick={() => restore(block)}
-                  disabled={pending}
-                  className="flex h-11 items-center px-2 text-subhead font-medium text-tint transition-opacity duration-150 active:opacity-60 disabled:opacity-40"
-                >
-                  Restore
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTarget(block)}
-                  disabled={pending}
-                  aria-label={`Delete ${block.label} permanently`}
-                  className="flex size-11 items-center justify-center text-destructive transition-opacity duration-150 active:opacity-60 disabled:opacity-40"
-                >
-                  <Trash2 size={19} strokeWidth={1.75} />
-                </button>
-              </span>
-            }
-          />
+      <ul className="mx-4 overflow-hidden rounded-xl bg-card">
+        {blocks.map((block, i) => (
+          <li key={block.id} className={cn("flex items-center gap-3 py-2 pl-3 pr-1", i > 0 && "border-t border-separator")}>
+            <span className="size-14 shrink-0">
+              <Garment piece={block} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-subhead font-medium">{block.nickname ?? headlineOf(block)}</span>
+              <span className="block text-footnote text-label-2">{colorLineOf(block)}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => restore(block)}
+              disabled={busy !== null}
+              aria-label={`Restore ${block.label}`}
+              className="flex h-11 shrink-0 items-center px-2 text-subhead font-medium text-tint active:opacity-60 disabled:opacity-40"
+            >
+              Restore
+            </button>
+            <button
+              type="button"
+              onClick={() => setTarget(block)}
+              disabled={busy !== null}
+              aria-label={`Delete ${block.label} for good`}
+              className="flex size-11 shrink-0 items-center justify-center text-destructive active:opacity-60 disabled:opacity-40"
+            >
+              <Trash2 size={19} strokeWidth={1.75} aria-hidden />
+            </button>
+          </li>
         ))}
-      </InsetGroup>
-      <SectionFooter>Restoring puts a piece back in your closet. Deleting cannot be undone.</SectionFooter>
+      </ul>
+      <SectionFooter className="px-8">Deleting cannot be undone.</SectionFooter>
 
       <Sheet
         open={target !== null}
         onOpenChange={(open) => {
           if (!open) setTarget(null);
         }}
-        title={target ? `Delete ${target.label}?` : "Delete piece?"}
+        title={target ? `Delete the ${target.label}?` : "Delete piece?"}
       >
-        <p className="text-callout text-label-2">
-          This removes it for good. You can add it again later, but its history is gone.
-        </p>
+        <p className="text-callout text-label-2">It is gone for good, along with its history.</p>
         <div className="mt-5 space-y-2 pb-2">
-          <Button variant="destructive" className="w-full" onClick={confirmDelete} disabled={pending}>
-            {pending ? "Deleting…" : "Delete for good"}
+          <Button variant="destructive" className="w-full" onClick={confirmDelete} disabled={busy !== null}>
+            {busy ? "Deleting" : "Delete for good"}
           </Button>
           <Button variant="ghost" className="w-full" onClick={() => setTarget(null)}>
-            Cancel
+            Keep it
           </Button>
         </div>
       </Sheet>

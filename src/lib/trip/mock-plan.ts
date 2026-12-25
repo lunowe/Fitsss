@@ -1,4 +1,4 @@
-import { wearsPerPiece, type Block, type Category, type RawTripPlan } from "@/domain";
+import { wearsBeforeWash, type Block, type Category, type RawTripPlan } from "@/domain";
 import type { WeatherGuidance } from "@/lib/llm/outfit-prompt";
 
 /**
@@ -16,7 +16,7 @@ export function mockTripPlan(input: {
   const wearsLeft = new Map<string, number>();
   const left = (block: Block) => {
     if (!wearsLeft.has(block.id)) {
-      const per = wearsPerPiece(block.category, input.laundry);
+      const per = wearsBeforeWash(block.category, input.laundry);
       wearsLeft.set(block.id, per === Number.POSITIVE_INFINITY ? Number.MAX_SAFE_INTEGER : per * block.quantity);
     }
     return wearsLeft.get(block.id)!;

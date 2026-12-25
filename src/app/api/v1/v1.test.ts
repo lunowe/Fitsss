@@ -889,7 +889,7 @@ describe.skipIf(!run)("/api/v1", () => {
       expect(response.status).toBe(422);
     });
 
-    it("drops another user's style from a stored generation (mock model)", async () => {
+    it("drops another user's style from a stored generation (built-in stylist)", async () => {
       asking.user = intruder;
       const theirStyle = (await (await stylesRoute.GET(request("/api/v1/styles"), undefined as never)).json()).data[0]?.id;
       expect(theirStyle).toBeTruthy();
@@ -906,7 +906,7 @@ describe.skipIf(!run)("/api/v1", () => {
       );
       expect(response.status).toBe(201);
       const generation = (await response.json()).data;
-      expect(generation.model).toBe("mock");
+      expect(generation.model).toBe("built-in");
       expect(generation.request.styleId).toBeUndefined();
     });
 
@@ -1052,14 +1052,14 @@ describe.skipIf(!run)("/api/v1", () => {
       expect((await upload(owner, png(3), "text/plain")).status).toBe(415);
 
       for (const url of [
-        "http://127.0.0.1:3100/x.png",
+        "http://127.0.0.1/x.png",
         // The URL parser rewrites these to ::ffff:7f00:1, which once slipped past the guard.
-        "http://[::ffff:127.0.0.1]:3100/api/v1/me",
-        "http://[::ffff:7f00:1]:3100/",
-        "http://[0:0:0:0:0:ffff:7f00:1]:3100/",
+        "http://[::ffff:127.0.0.1]/api/v1/me",
+        "http://[::ffff:7f00:1]/",
+        "http://[0:0:0:0:0:ffff:7f00:1]/",
         "http://[::ffff:a9fe:a9fe]/latest/meta-data/",
-        "http://[::7f00:1]:3100/",
-        "http://[64:ff9b::7f00:1]:3100/",
+        "http://[::7f00:1]/",
+        "http://[64:ff9b::7f00:1]/",
       ]) {
         asking.user = owner;
         const local = await insposRoute.POST(request("/api/v1/inspos", "POST", { url }), undefined as never);

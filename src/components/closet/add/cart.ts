@@ -37,7 +37,7 @@ export interface Draft {
   options: string[];
   materials: MaterialId[];
   pattern: Pattern;
-  /** The pattern's own color; unset draws a contrasting ink. Ignored for solid. */
+  /** Color of the stripes, checks or print; unset draws a contrasting ink. Ignored for solid. */
   patternColor?: BlockColor;
   weight?: Weight;
   nickname?: string;
@@ -82,7 +82,9 @@ export function expandDraft(draft: Draft, usesFit: boolean): CartInput[] {
         if (usesFit) input.fit = option;
         else input.variant = option;
         if (material) input.material = material;
-        if (draft.pattern !== "solid" && draft.patternColor) input.patternColor = draft.patternColor;
+        // White stripes on white are no stripes: that piece keeps its automatic pattern color.
+        const ink = draft.pattern === "solid" ? undefined : draft.patternColor;
+        if (ink && colorKey(ink) !== colorKey(color)) input.patternColor = ink;
         if (draft.weight) input.weight = draft.weight;
         if (draft.nickname) input.nickname = draft.nickname;
         if (draft.notes) input.notes = draft.notes;

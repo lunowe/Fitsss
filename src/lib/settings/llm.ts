@@ -48,14 +48,15 @@ export const LLM_PROVIDER_KEY_VAR: Record<LlmProvider, string | null> = {
   mock: null,
 };
 
+/** Mid-tier on purpose: sign-up is open, and whoever changes nothing gets this. */
 export const DEFAULT_LLM_SETTINGS: LlmSettings = {
   provider: "openrouter",
   models: {
-    outfits: "anthropic/claude-opus-5",
-    taste: "anthropic/claude-sonnet-5",
-    vision: "anthropic/claude-sonnet-5",
+    outfits: "anthropic/claude-sonnet-5.6",
+    taste: "anthropic/claude-sonnet-5.6",
+    vision: "anthropic/claude-sonnet-5.6",
   },
-  effort: "medium",
+  effort: "low",
 };
 
 export function isLlmProvider(value: unknown): value is LlmProvider {

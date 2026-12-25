@@ -56,6 +56,23 @@ export type StructuredResult<T> =
   | { ok: true; value: T; model: string; usage: LlmUsage }
   | { ok: false; code: StructuredErrorCode; error: string; status?: number };
 
+/**
+ * What somebody using the app reads when a call fails. The provider's own
+ * message names keys and services, which is for the model settings screen.
+ */
+export function userFacingLlmError(failed: { code: StructuredErrorCode; error: string }): string {
+  switch (failed.code) {
+    case "not-configured":
+      return "This is unavailable right now. Try again later.";
+    case "network":
+      return "This is unavailable right now. Try again in a moment.";
+    case "api":
+      return "Something went wrong on our side. Try again in a moment.";
+    default:
+      return failed.error;
+  }
+}
+
 /** Shared shape of a provider module, so `callStructured` stays a lookup. */
 export interface ProviderCall {
   <T>(call: StructuredCall<T>, settings: LlmSettings): Promise<StructuredResult<T>>;

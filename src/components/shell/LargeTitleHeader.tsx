@@ -93,6 +93,8 @@ export function LargeTitleHeader({
               "mx-auto w-full max-w-[480px] transition-opacity duration-200",
               collapsed ? "opacity-100" : "pointer-events-none opacity-0",
             )}
+            // This is the pinned copy; only one of the two may be reachable.
+            inert={!collapsed}
           >
             {children}
           </div>

@@ -19,23 +19,32 @@ const SHARE_TARGET = {
   },
 } as const;
 
+const SHORTCUT_ICON = { src: "/icon-192.png", sizes: "192x192", type: "image/png" };
+
 export default function manifest(): MetadataRoute.Manifest {
   return {
     ...(SHARE_TARGET as unknown as MetadataRoute.Manifest),
+    id: "/",
     name: "Fitsss",
     short_name: "Fitsss",
-    description: "Your wardrobe as blocks: what you own, and what to wear from it.",
+    description: "Put your closet in your pocket, shuffle it, and see what to wear today. No photos needed.",
+    categories: ["lifestyle", "fashion"],
     display: "standalone",
     orientation: "portrait",
-    start_url: "/closet",
+    start_url: "/today",
     scope: "/",
-    background_color: "#ffffff",
+    // --color-bg, so launching goes straight from splash to screen.
+    background_color: "#f2f2f7",
     theme_color: "#f2f2f7",
     icons: [
-      { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
+      { src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
       { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: "/apple-touch-icon.png", sizes: "180x180", type: "image/png", purpose: "maskable" },
+      { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+    ],
+    shortcuts: [
+      { name: "Shuffle an outfit", short_name: "Mix", url: "/mix", icons: [SHORTCUT_ICON] },
+      { name: "What to wear today", short_name: "Today", url: "/today", icons: [SHORTCUT_ICON] },
     ],
   };
 }

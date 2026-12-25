@@ -28,6 +28,7 @@ import {
   type LlmSettings,
   type LlmTask,
 } from "@/lib/settings/llm";
+import { consumeQuota } from "@/server/usage";
 import { getLlmSettingsForUser } from "@/server/settings-queries";
 
 /**
@@ -214,12 +215,12 @@ export async function testLlmSettingsForUser(userId: string, task: unknown): Pro
   if (resolved.provider !== "mock" && providerConfigured(resolved).ok && !takeTestSlot(userId)) {
     return { ok: false, code: "rate-limited", error: "That is a lot of tests. Try again in a few minutes." };
   }
-  const started = runTest(task, resolved).finally(() => testing.delete(key));
+  const started = runTest(userId, task, resolved).finally(() => testing.delete(key));
   testing.set(key, started);
   return started;
 }
 
-async function runTest(task: LlmTask, resolved: LlmSettings): Promise<TestLlmSettingsResult> {
+async function runTest(userId: string, task: LlmTask, resolved: LlmSettings): Promise<TestLlmSettingsResult> {
   if (resolved.provider === "mock") {
     return {
       ok: false,
@@ -232,6 +233,9 @@ async function runTest(task: LlmTask, resolved: LlmSettings): Promise<TestLlmSet
 
   const configured = providerConfigured(resolved);
   if (!configured.ok) return { ok: false, code: "not-configured", error: configured.error };
+
+  const quota = await consumeQuota(userId, "test");
+  if (!quota.ok) return { ok: false, code: "rate-limited", error: quota.error };
 
   const user: UserContent =
     task === "vision"

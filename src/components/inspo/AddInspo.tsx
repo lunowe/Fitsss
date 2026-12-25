@@ -12,8 +12,17 @@ import { inspoErrorMessage, SCREENSHOT_HINT } from "@/components/inspo/labels";
 /** Long side of the picture that actually gets uploaded. */
 const MAX_EDGE = 1024;
 const JPEG_QUALITY = 0.82;
+/** MAX_UPLOAD_BYTES in inspo-core.ts. A bigger request is cut off before it gets there. */
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 type Problem = { message: string; hint?: string };
+
+/** A dropped connection or a crashed request throws instead of returning a result. */
+const OFFLINE = {
+  ok: false,
+  code: "offline",
+  error: "That did not get through. Check your connection and try again.",
+} as const;
 
 /**
  * Shrinks a camera-sized photo before it goes over the wire. Anything the
@@ -81,8 +90,12 @@ export function AddInspo({ initialErrorCode }: { initialErrorCode?: string }) {
     if (!trimmed || busy) return;
     setLinkProblem(null);
     setBusy("link");
-    const result = await createInspoFromUrl({ url: trimmed });
+    const result = await createInspoFromUrl({ url: trimmed }).catch(() => OFFLINE);
     if (!result.ok) {
+      if ("inspoId" in result && result.inspoId) {
+        router.push(`/inspo/${result.inspoId}`);
+        return;
+      }
       setLinkProblem(problemFor(result.code, result.error));
       setBusy(null);
       return;
@@ -97,13 +110,23 @@ export function AddInspo({ initialErrorCode }: { initialErrorCode?: string }) {
     setProgress("Preparing the picture…");
 
     const prepared = await shrink(file);
+    if (prepared.size > MAX_UPLOAD_BYTES) {
+      setPhotoProblem(problemFor("too-large"));
+      setBusy(null);
+      setProgress("");
+      return;
+    }
     setProgress("Uploading…");
 
     const form = new FormData();
     form.append("image", prepared);
-    const result = await createInspoFromImage(form);
+    const result = await createInspoFromImage(form).catch(() => OFFLINE);
 
     if (!result.ok) {
+      if ("inspoId" in result && result.inspoId) {
+        router.push(`/inspo/${result.inspoId}`);
+        return;
+      }
       setPhotoProblem(problemFor(result.code, result.error));
       setBusy(null);
       setProgress("");

@@ -51,6 +51,12 @@ struct OutfitCarousel: View {
             .scrollTargetBehavior(.viewAligned)
             .scrollIndicators(.hidden)
             .scrollPosition(id: $visibleId)
+            // A swap gives the card a new outfit id: stay on the card.
+            .onChange(of: outfits.map(\.id)) { old, new in
+                guard let visibleId, !new.contains(visibleId), old.count == new.count,
+                      let at = old.firstIndex(of: visibleId) else { return }
+                self.visibleId = new[at]
+            }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .accessibilityIdentifier("today.carousel")
 

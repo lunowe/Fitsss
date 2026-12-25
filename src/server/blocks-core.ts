@@ -2,10 +2,10 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { apiIdempotency, blocks } from "@/db/schema";
+import { apiIdempotency, blocks, user } from "@/db/schema";
 import {
   applyCatalogExtension,
   derive,
@@ -42,8 +42,21 @@ export type CreateBlocksOutcome =
  */
 const ABANDONED = "abandoned";
 
-/** The most pieces one save may hold: far above any real cart, well below Postgres's parameter limit. */
-export const MAX_BATCH = 500;
+/** Active pieces one closet can hold; archived ones do not count. */
+export const MAX_ACTIVE_BLOCKS = 400;
+const CLOSET_FULL = `A closet holds ${MAX_ACTIVE_BLOCKS} pieces. Archive some to make room.`;
+
+/** The most pieces one save may hold: no real cart is bigger than a whole closet. */
+export const MAX_BATCH = MAX_ACTIVE_BLOCKS;
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Room left in the closet. Locks the user row, so parallel adds take turns. */
+async function roomLeft(tx: Tx, userId: string): Promise<number> {
+  await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("no key update");
+  const active = await tx.$count(blocks, and(eq(blocks.userId, userId), isNull(blocks.archivedAt)));
+  return MAX_ACTIVE_BLOCKS - active;
+}
 
 export type UpdateBlockResult =
   | { ok: true; block: Block }
@@ -98,12 +111,16 @@ async function prepare(userId: string, inputs: unknown[]) {
 
   const failed: CreateBlocksResult["failed"] = [];
   const values: ReturnType<typeof toColumnValues>[] = [];
+  /** Where each of `values` was in the input. */
+  const indexes: number[] = [];
   inputs.forEach((input, index) => {
     const result = validateBlockInput(input);
-    if (result.ok) values.push(toColumnValues(result.value, userId));
-    else failed.push({ index, errors: result.errors });
+    if (result.ok) {
+      values.push(toColumnValues(result.value, userId));
+      indexes.push(index);
+    } else failed.push({ index, errors: result.errors });
   });
-  return { values, failed };
+  return { values, indexes, failed };
 }
 
 /**
@@ -194,14 +211,17 @@ export async function createBlocksForUser(
 
   if (inputs.length > MAX_BATCH) return { ok: false, reason: "too-many" };
 
-  const { values, failed } = await prepare(userId, inputs);
+  const { values, indexes, failed } = await prepare(userId, inputs);
 
   if (values.length === 0) {
     // Nothing would be stored, so there is nothing to make idempotent.
     return { ok: true, result: { created: [], failed }, replayed: false };
   }
 
-  return db.transaction(async (tx): Promise<CreateBlocksOutcome> => {
+  // Thrown to take the claimed key back too: with nothing stored, the same
+  // save may go through once there is room.
+  const full = new Error(CLOSET_FULL);
+  const save = db.transaction(async (tx): Promise<CreateBlocksOutcome> => {
     if (key) {
       const claimed = await tx
         .insert(apiIdempotency)
@@ -221,6 +241,7 @@ export async function createBlocksForUser(
       }
     }
 
+    if ((await roomLeft(tx, userId)) < values.length) throw full;
     const rows = await tx.insert(blocks).values(values).returning();
     const result: CreateBlocksResult = { created: rows.map(rowToBlock), failed };
 
@@ -232,6 +253,18 @@ export async function createBlocksForUser(
     }
     return { ok: true, result, replayed: false };
   });
+
+  try {
+    return await save;
+  } catch (error) {
+    if (error !== full) throw error;
+    const refused = indexes.map((index) => ({ index, errors: [CLOSET_FULL] }));
+    return {
+      ok: true,
+      result: { created: [], failed: [...failed, ...refused].sort((a, b) => a.index - b.index) },
+      replayed: false,
+    };
+  }
 }
 
 export async function updateBlockForUser(
@@ -275,13 +308,19 @@ export async function archiveBlockForUser(userId: string, id: string): Promise<{
 
 export async function restoreBlockForUser(userId: string, id: string): Promise<{ ok: boolean }> {
   if (!isUuid(id)) return { ok: false };
-  const [row] = await db
-    .update(blocks)
-    .set({ archivedAt: null, updatedAt: new Date() })
-    .where(and(eq(blocks.id, id), eq(blocks.userId, userId)))
-    .returning({ id: blocks.id });
-
-  return { ok: Boolean(row) };
+  return db.transaction(async (tx) => {
+    const room = await roomLeft(tx, userId);
+    const [current] = await tx
+      .select({ archivedAt: blocks.archivedAt })
+      .from(blocks)
+      .where(and(eq(blocks.id, id), eq(blocks.userId, userId)));
+    if (!current) return { ok: false };
+    // Already back (a retry whose answer was lost): nothing to make room for.
+    if (!current.archivedAt) return { ok: true };
+    if (room < 1) return { ok: false };
+    await tx.update(blocks).set({ archivedAt: null, updatedAt: new Date() }).where(eq(blocks.id, id));
+    return { ok: true };
+  });
 }
 
 export async function deleteBlockForUser(userId: string, id: string): Promise<{ ok: boolean }> {

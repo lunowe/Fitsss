@@ -1,27 +1,23 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Minus, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { toast } from "sonner";
 
-import { Chip, Sheet, Swatch, SegmentedControl } from "@/components/shell";
-import { defaultPatternColor } from "@/components/silhouettes";
+import { Chip, SegmentedControl, Sheet } from "@/components/shell";
+import { automaticPattern } from "@/components/silhouettes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  COLOR_FAMILIES,
-  COLOR_FAMILY_LABELS,
   PATTERN_LABELS,
   WEIGHTS,
   WEIGHT_LABELS,
   customColor,
   fitLabel,
   getMaterial,
-  getPaletteColor,
   isGarment,
-  paletteByFamily,
   paletteToBlockColor,
   requirePieceType,
   variantLabel,
@@ -32,53 +28,34 @@ import {
   type Pattern,
   type Weight,
 } from "@/domain";
+import { backdropFor } from "@/domain/backdrops";
 import { updateBlock } from "@/server/blocks";
 
-import { sentenceCase } from "./labels";
+import { Garment } from "./Garment";
+import { Palette } from "./add/Palette";
+import { QuantityStepper } from "./add/QuantityStepper";
+import { OFFLINE, attempt } from "./attempt";
+import { headlineOf } from "./labels";
 
 /** One labelled control block inside the sheet. */
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
+  const title = "mb-2 block text-subhead font-semibold text-label-2";
   return (
     <section>
-      <p className="mb-2 text-footnote font-medium uppercase tracking-[0.4px] text-label-2">{label}</p>
+      {htmlFor ? (
+        <label htmlFor={htmlFor} className={title}>
+          {label}
+        </label>
+      ) : (
+        <h3 className={title}>{label}</h3>
+      )}
       {children}
     </section>
   );
 }
 
-
-function SwatchRow({
-  ids,
-  value,
-  onChange,
-}: {
-  ids: readonly string[];
-  value: BlockColor;
-  onChange: (color: BlockColor) => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-2.5">
-      {ids.map((id) => {
-        const color = getPaletteColor(id);
-        if (!color) return null;
-        return (
-          <Swatch
-            key={id}
-            hex={color.hex}
-            label={color.name}
-            selected={value.paletteId === id}
-            onClick={() => onChange(paletteToBlockColor(id))}
-            // Every swatch keeps a hairline so near-black reads on a dark card.
-            className="ring-1 ring-inset ring-separator"
-          />
-        );
-      })}
-    </div>
-  );
-}
-
-/** Palette grid: the type's suggested colors first, then every family. */
-function ColorPicker({
+/** One colour from the palette, or one of your own. */
+function ColorField({
   value,
   onChange,
   suggested,
@@ -87,7 +64,8 @@ function ColorPicker({
   onChange: (color: BlockColor) => void;
   suggested?: readonly string[];
 }) {
-  const families = paletteByFamily();
+  const id = useId();
+  const [open, setOpen] = useState(!value.paletteId);
   const [name, setName] = useState(value.paletteId ? "" : value.name);
   const [hex, setHex] = useState(value.paletteId ? "" : value.hex);
 
@@ -99,78 +77,65 @@ function ColorPicker({
   }
 
   return (
-    <div className="space-y-3.5">
-      {suggested?.length ? (
-        <div>
-          <p className="mb-1.5 text-caption text-label-2">Suggested</p>
-          <SwatchRow ids={suggested} value={value} onChange={onChange} />
+    <div>
+      <Palette suggested={suggested} selected={[value]} onPick={onChange}>
+        <span className="flex size-11 items-center justify-center">
+          <button
+            type="button"
+            aria-label="Another color"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="relative flex size-9 items-center justify-center rounded-full bg-fill after:absolute after:-inset-1 active:scale-95"
+          >
+            <Plus size={18} strokeWidth={2.25} aria-hidden />
+          </button>
+        </span>
+      </Palette>
+      {open ? (
+        <div className="mt-3 flex items-end gap-2">
+          <div className="min-w-0 flex-1">
+            <label htmlFor={`${id}-name`} className="mb-1.5 block text-footnote text-label-2">
+              Color name
+            </label>
+            <Input
+              id={`${id}-name`}
+              value={name}
+              onChange={(event) => applyCustom(event.target.value, hex)}
+              placeholder="Dusty rose"
+              maxLength={40}
+              className="text-body"
+            />
+          </div>
+          <div className="w-[108px]">
+            <label htmlFor={`${id}-hex`} className="mb-1.5 block text-footnote text-label-2">
+              Hex code
+            </label>
+            <Input
+              id={`${id}-hex`}
+              value={hex}
+              onChange={(event) => applyCustom(name, event.target.value)}
+              placeholder="#7a5230"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              maxLength={7}
+              className="text-body tabular-nums"
+            />
+          </div>
+          <span
+            className="relative size-11 shrink-0 rounded-full ring-1 ring-inset ring-separator"
+            style={{ background: customColor(name, hex)?.hex ?? "var(--color-fill)" }}
+          >
+            <input
+              type="color"
+              aria-label="Pick a color by eye"
+              value={customColor(name, hex)?.hex ?? "#8e8e93"}
+              onChange={(event) => applyCustom(name, event.target.value)}
+              className="absolute inset-0 size-full cursor-pointer opacity-0"
+            />
+          </span>
         </div>
       ) : null}
-      {COLOR_FAMILIES.map((family) => (
-        <div key={family}>
-          <p className="mb-1.5 text-caption text-label-2">{COLOR_FAMILY_LABELS[family]}</p>
-          <SwatchRow
-            ids={(families[family] ?? []).map((color) => color.id)}
-            value={value}
-            onChange={onChange}
-          />
-        </div>
-      ))}
-      <div>
-        <p className="mb-1.5 text-caption text-label-2">Custom</p>
-        <div className="flex items-center gap-2">
-          <Input
-            value={name}
-            onChange={(event) => applyCustom(event.target.value, hex)}
-            placeholder="Name"
-            aria-label="Custom color name"
-            maxLength={40}
-            className="flex-1 text-body"
-          />
-          <Input
-            value={hex}
-            onChange={(event) => applyCustom(name, event.target.value)}
-            placeholder="#7a5230"
-            aria-label="Custom color hex"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            maxLength={7}
-            className="w-[104px] text-body tabular-nums"
-          />
-          <span
-            aria-hidden
-            className="size-9 shrink-0 rounded-full ring-1 ring-inset ring-separator"
-            style={{ background: customColor(name, hex)?.hex ?? "var(--color-fill)" }}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function QuantityStepper({ value, onChange }: { value: number; onChange: (next: number) => void }) {
-  return (
-    <div className="flex h-11 w-fit items-center rounded-xl bg-fill">
-      <button
-        type="button"
-        aria-label="Decrease quantity"
-        disabled={value <= 1}
-        onClick={() => onChange(Math.max(1, value - 1))}
-        className="flex size-11 items-center justify-center text-label transition-opacity duration-150 active:opacity-50 disabled:opacity-30"
-      >
-        <Minus size={18} strokeWidth={2.25} />
-      </button>
-      <span className="w-9 text-center text-body font-medium tabular-nums text-label">{value}</span>
-      <button
-        type="button"
-        aria-label="Increase quantity"
-        disabled={value >= 99}
-        onClick={() => onChange(Math.min(99, value + 1))}
-        className="flex size-11 items-center justify-center text-label transition-opacity duration-150 active:opacity-50 disabled:opacity-30"
-      >
-        <Plus size={18} strokeWidth={2.25} />
-      </button>
     </div>
   );
 }
@@ -207,47 +172,60 @@ export function EditBlockSheet({
   const [nickname, setNickname] = useState(block.nickname ?? "");
   const [notes, setNotes] = useState(block.notes ?? "");
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
 
   const patterns: readonly Pattern[] = type.patternOptions.includes("solid")
     ? type.patternOptions
     : ["solid", ...type.patternOptions];
 
-  function save() {
+  const draft = {
+    typeId: block.typeId,
+    color,
+    secondaryColor: secondary,
+    fit: garment ? fit : undefined,
+    variant: garment ? undefined : variant,
+    pattern,
+    patternColor: pattern === "solid" ? undefined : patternColor,
+  };
+  const paper = backdropFor([color.hex], block.id);
+
+  async function save() {
     const input: BlockInput = {
-      typeId: block.typeId,
-      color,
-      secondaryColor: secondary,
-      fit: garment ? fit : undefined,
-      variant: garment ? undefined : variant,
+      ...draft,
       material,
-      pattern,
-      patternColor: pattern === "solid" ? undefined : patternColor,
       weight: garment ? weight : block.weight,
       quantity,
       nickname: nickname.trim() || undefined,
       notes: notes.trim() || undefined,
     };
-
-    startTransition(async () => {
-      const result = await updateBlock(block.id, input);
-      if (!result.ok) {
-        setError(result.errors[0] ?? "Could not save this piece");
-        return;
-      }
-      onOpenChange(false);
-      toast("Saved");
-      router.refresh();
-    });
+    setError(null);
+    setPending(true);
+    const result = await attempt(() => updateBlock(block.id, input));
+    setPending(false);
+    if (!result?.ok) {
+      setError(result ? (result.errors[0] ?? "This piece could not be saved.") : `${OFFLINE} Your changes are still here.`);
+      return;
+    }
+    onOpenChange(false);
+    toast("Saved");
+    router.refresh();
   }
 
   return (
     <Sheet
       open={open}
       onOpenChange={onOpenChange}
-      title="Edit"
-      description={sentenceCase(block.label)}
-      className="h-[88vh]"
+      title={headlineOf(draft)}
+      className="h-[90dvh]"
+      headerTrailing={
+        <button
+          type="button"
+          onClick={() => onOpenChange(false)}
+          className="-mr-2 -mt-2 h-11 px-2 text-body text-tint active:opacity-60"
+        >
+          Cancel
+        </button>
+      }
       footer={
         <div className="space-y-2">
           {error ? (
@@ -256,27 +234,37 @@ export function EditBlockSheet({
             </p>
           ) : null}
           <Button className="w-full" onClick={save} disabled={pending}>
-            {pending ? "Saving…" : "Save"}
+            {pending ? "Saving" : "Save"}
           </Button>
         </div>
       }
     >
-      <div className="space-y-7 pb-2 pt-2">
+      <div
+        className="sticky top-0 z-10 h-36 rounded-[20px] p-3 transition-colors duration-300"
+        style={{ backgroundColor: paper.hex }}
+      >
+        <Garment piece={draft} />
+      </div>
+      <div className="space-y-7 pb-2 pt-5">
         <Field label="Color">
-          <ColorPicker value={color} onChange={setColor} suggested={type.suggestedColors} />
+          <ColorField value={color} onChange={setColor} suggested={type.suggestedColors} />
         </Field>
 
         <Field label="Second color">
           {secondary ? (
             <div className="space-y-3">
-              <ColorPicker value={secondary} onChange={setSecondary} />
-              <Button variant="ghost" size="sm" className="px-0" onClick={() => setSecondary(undefined)}>
+              <ColorField value={secondary} onChange={setSecondary} />
+              <Button variant="ghost" size="sm" className="min-h-11 px-0" onClick={() => setSecondary(undefined)}>
                 Remove second color
               </Button>
             </div>
           ) : (
-            <Chip onClick={() => setSecondary(paletteToBlockColor("white"))} leading={<Plus size={15} />}>
-              Second color
+            <Chip
+              aria-pressed={undefined}
+              onClick={() => setSecondary(paletteToBlockColor(color.paletteId === "white" ? "black" : "white"))}
+              leading={<Plus size={15} aria-hidden />}
+            >
+              Add a second color
             </Chip>
           )}
         </Field>
@@ -319,14 +307,7 @@ export function EditBlockSheet({
         <Field label="Pattern">
           <div className="flex flex-wrap gap-2">
             {patterns.map((option) => (
-              <Chip
-                key={option}
-                selected={pattern === option}
-                onClick={() => {
-                  setPattern(option);
-                  if (option === "solid") setPatternColor(undefined);
-                }}
-              >
+              <Chip key={option} selected={pattern === option} onClick={() => setPattern(option)}>
                 {PATTERN_LABELS[option]}
               </Chip>
             ))}
@@ -337,24 +318,20 @@ export function EditBlockSheet({
           <Field label="Pattern color">
             {patternColor ? (
               <div className="space-y-3">
-                <ColorPicker value={patternColor} onChange={setPatternColor} />
-                <Button variant="ghost" size="sm" className="px-0" onClick={() => setPatternColor(undefined)}>
-                  Use automatic color
+                <ColorField value={patternColor} onChange={setPatternColor} />
+                <Button variant="ghost" size="sm" className="min-h-11 px-0" onClick={() => setPatternColor(undefined)}>
+                  Use the automatic color
                 </Button>
               </div>
             ) : (
-              <div className="space-y-2">
-                <Chip
-                  // Start from the automatic ink, so the first pick changes nothing yet.
-                  onClick={() =>
-                    setPatternColor(paletteToBlockColor(defaultPatternColor(color.hex) === "#1f2a44" ? "navy" : "off-white"))
-                  }
-                  leading={<Plus size={15} />}
-                >
-                  Pattern color
-                </Chip>
-                <p className="text-footnote text-label-2">Automatic: a color that contrasts with the piece.</p>
-              </div>
+              <Chip
+                aria-pressed={undefined}
+                // Starts from the automatic color, so the first tap changes nothing yet.
+                onClick={() => setPatternColor(paletteToBlockColor(automaticPattern(color.hex).id))}
+                leading={<Plus size={15} aria-hidden />}
+              >
+                Pick a pattern color
+              </Chip>
             )}
           </Field>
         ) : null}
@@ -370,25 +347,27 @@ export function EditBlockSheet({
           </Field>
         ) : null}
 
-        <Field label="Quantity">
-          <QuantityStepper value={quantity} onChange={setQuantity} />
+        <Field label="How many you own">
+          <QuantityStepper quantity={quantity} onChange={setQuantity} label={block.label} />
         </Field>
 
-        <Field label="Nickname">
+        <Field label="Name" htmlFor="edit-nickname">
           <Input
+            id="edit-nickname"
             value={nickname}
             onChange={(event) => setNickname(event.target.value)}
-            placeholder="Uniqlo U"
+            placeholder="The good Uniqlo one"
             maxLength={60}
             className="text-body"
           />
         </Field>
 
-        <Field label="Notes">
+        <Field label="Notes" htmlFor="edit-notes">
           <Textarea
+            id="edit-notes"
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
-            placeholder="Collar stretches, only wear it under a layer."
+            placeholder="Collar stretches, wear it under something"
             maxLength={500}
             className="text-body"
           />

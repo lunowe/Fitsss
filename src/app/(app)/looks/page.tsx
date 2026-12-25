@@ -3,6 +3,7 @@ import Link from "next/link";
 import { LayoutGrid } from "lucide-react";
 
 import { InspoGrid } from "@/components/inspo/InspoGrid";
+import { FitLogView } from "@/components/log/FitLogView";
 import { LooksTabs } from "@/components/looks/LooksTabs";
 import { OutfitCard, outfitMeta } from "@/components/outfit";
 import { EmptyState, Screen } from "@/components/shell";
@@ -10,6 +11,7 @@ import { TripsShelf, tripsSubtitle } from "@/components/trips/TripsShelf";
 import { Button } from "@/components/ui/button";
 import { listBlocks } from "@/server/blocks-queries";
 import { listInspos } from "@/server/inspo-queries";
+import { getFitLog } from "@/server/log-queries";
 import { listLooks } from "@/server/looks-queries";
 import { listStyles } from "@/server/styles-queries";
 import { listTripsForShelf } from "@/server/trips-queries";
@@ -18,31 +20,34 @@ export const metadata: Metadata = {
   title: "Looks",
 };
 
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 export default async function LooksPage() {
-  const [looks, inspos, styles, trips] = await Promise.all([
+  // Archived pieces are included so a look keeps rendering after a piece leaves the closet.
+  const [looks, inspos, styles, log, blocks, trips] = await Promise.all([
     listLooks(),
     listInspos(),
     listStyles(),
+    getFitLog(),
+    listBlocks({ includeArchived: true }),
     listTripsForShelf(),
   ]);
-
-  // Archived pieces are included so a look keeps rendering after a piece leaves the closet.
-  const blocks = looks.length ? await listBlocks({ includeArchived: true }) : [];
+  const daysLogged = new Set(log.fits.map((fit) => fit.day)).size;
 
   const saved =
     looks.length === 0 ? (
       <EmptyState
         icon={LayoutGrid}
         title="No saved looks"
-        body="Outfits you save from Today land here."
+        body="Fits you save or wear from Today land here."
         action={
-          <Button variant="secondary" className="w-full" asChild>
-            <Link href="/today">Go to Today</Link>
+          <Button className="w-full" asChild>
+            <Link href="/today">Find a fit</Link>
           </Button>
         }
       />
     ) : (
-      <div className="grid grid-cols-2 gap-3 px-4 pt-2">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-5 px-4 pt-2">
         {looks.map((look) => (
           <OutfitCard
             key={look.id}
@@ -59,17 +64,24 @@ export default async function LooksPage() {
   return (
     <Screen>
       <LooksTabs
-        savedCount={looks.length}
-        inspoCount={inspos.length}
-        tripsSubtitle={tripsSubtitle(trips)}
+        subtitles={{
+          saved: looks.length ? count(looks.length, "fit saved", "fits saved") : "Nothing saved yet",
+          log: daysLogged ? count(daysLogged, "day logged", "days logged") : "What you wore, day by day",
+          inspo: inspos.length ? count(inspos.length, "picture", "pictures") : "Pictures to dress like",
+          trips: tripsSubtitle(trips),
+        }}
         saved={saved}
-        inspo={
-          <InspoGrid
-            inspos={inspos}
-            styles={styles.map((style) => ({ id: style.id, name: style.name }))}
+        log={
+          <FitLogView
+            today={log.today}
+            fits={log.fits}
+            streak={log.streak}
+            blocks={blocks}
+            lookIds={looks.map((look) => look.id)}
           />
         }
         trips={<TripsShelf entries={trips} />}
+        inspo={<InspoGrid inspos={inspos} styles={styles.map((style) => ({ id: style.id, name: style.name }))} />}
       />
     </Screen>
   );

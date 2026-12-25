@@ -1,7 +1,7 @@
 import { HelpCircle } from "lucide-react";
 
 import { sentenceCase } from "@/components/closet/labels";
-import { Silhouette } from "@/components/silhouettes";
+import { Silhouette, silhouetteOf } from "@/components/silhouettes";
 import {
   CATEGORY_LABELS,
   SLOT_CATEGORY,
@@ -18,16 +18,7 @@ export function PieceThumb({ block, dimmed = false }: { block?: Block; dimmed?: 
     <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-card-2">
       {block ? (
         <span className={cn("flex", dimmed && "opacity-50")}>
-          <Silhouette
-            typeId={block.typeId}
-            variant={block.variant}
-            color={block.color.hex}
-            secondaryColor={block.secondaryColor?.hex}
-            fit={block.fit}
-            pattern={block.pattern}
-            patternColor={block.patternColor?.hex}
-            size={32}
-          />
+          <Silhouette {...silhouetteOf(block)} size={32} />
         </span>
       ) : (
         <HelpCircle size={18} strokeWidth={1.75} className="text-label-3" aria-hidden />

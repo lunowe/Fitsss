@@ -106,9 +106,8 @@ export async function loadCatalogExtension(userId: string): Promise<CatalogExten
 
 /**
  * Applies the user's extension to the module-level catalog registry and runs
- * `fn` with it in place. The extension is left applied afterwards: Fitsss is a
- * single-user app, so every concurrent request in this process belongs to the
- * same person and shares the same catalog.
+ * `fn` with it in place. Another request may apply its own while `fn` awaits,
+ * so read the catalog before the first `await`.
  */
 export async function withCatalog<T>(userId: string, fn: () => Promise<T> | T): Promise<T> {
   applyCatalogExtension(await loadCatalogExtension(userId));

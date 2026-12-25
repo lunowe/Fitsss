@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { CatalogProvider } from "@/components/catalog/CatalogProvider";
-import { TabBar } from "@/components/shell";
+import { TabBar, TimeZoneCookie } from "@/components/shell";
 import { requireUser } from "@/lib/session";
 import { applyUserCatalog } from "@/server/catalog-queries";
 
@@ -14,6 +14,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     <CatalogProvider extension={extension}>
       <main className="min-h-dvh w-full">{children}</main>
       <TabBar />
+      <TimeZoneCookie />
     </CatalogProvider>
   );
 }

@@ -1,14 +1,15 @@
 import "server-only";
 
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { after } from "next/server";
 import { db } from "@/db";
 import { blocks, looks, outfitEvents } from "@/db/schema";
 import { outfitBlockIds, type Outfit } from "@/domain";
+import { dayKey } from "@/lib/day";
 import { ownedRefs } from "@/server/owned-refs";
 import { refreshTasteAfterEvent } from "@/server/taste-core";
 import { rowToLook, type Look } from "@/server/looks-queries";
-import { unknownBlockIds, validateLookName, validateSaveLookInput } from "@/server/looks-validate";
+import { slotsMatchCategories, unknownBlockIds, validateLookName, validateSaveLookInput } from "@/server/looks-validate";
 
 export type LookResult = { ok: true; look: Look } | { ok: false; errors: string[] };
 export type LookActionResult = { ok: true } | { ok: false; errors: string[] };
@@ -33,9 +34,18 @@ function snapshotOf(look: Look): Outfit {
   };
 }
 
+function sameSlots(a: Outfit["slots"], b: Outfit["slots"]): boolean {
+  const key = (slots: Outfit["slots"]) => [...outfitBlockIds(slots)].sort().join();
+  return key(a) === key(b);
+}
+
 /**
- * Saves a generated outfit as a look and records a "saved" feedback event.
- * Every block id in the slots must belong to the signed-in user.
+ * Saves an outfit as a look and records a "saved" feedback event. The outfit
+ * may come from a generation or be put together by hand; either way every
+ * block in it must belong to the signed-in user and sit in a slot of its kind.
+ *
+ * One outfit id is one look. Saving it again returns the look that is already
+ * there, with its pieces brought up to date if one was swapped since.
  */
 export async function saveLookForUser(userId: string, input: unknown): Promise<LookResult> {
   const parsed = validateSaveLookInput(input);
@@ -54,7 +64,7 @@ export async function saveLookForUser(userId: string, input: unknown): Promise<L
   }
 
   const owned = await db
-    .select({ id: blocks.id })
+    .select({ id: blocks.id, category: blocks.category })
     .from(blocks)
     // Active pieces only: an archived one can't go into a new look.
     .where(and(eq(blocks.userId, userId), inArray(blocks.id, ids), isNull(blocks.archivedAt)));
@@ -64,6 +74,10 @@ export async function saveLookForUser(userId: string, input: unknown): Promise<L
     owned.map((row) => row.id),
   );
   if (missing.length) return { ok: false, errors: ["That outfit uses pieces that are not in your closet"] };
+  if (!slotsMatchCategories(outfit.slots, new Map(owned.map((row) => [row.id, row.category])))) {
+    return { ok: false, errors: ["One of those pieces is in the wrong place"] };
+  }
+  const outfitId = outfit.id || null;
 
   const result = await db.transaction(async (tx) => {
     // Saving the same outfit of the same generation again (a retry whose
@@ -88,8 +102,30 @@ export async function saveLookForUser(userId: string, input: unknown): Promise<L
         occasion,
         weather,
         generationId,
+        outfitId,
+      })
+      .onConflictDoNothing({
+        target: [looks.userId, looks.outfitId],
+        where: sql`archived_at is null and outfit_id is not null`,
       })
       .returning();
+
+    if (!row) {
+      const [existing] = await tx
+        .select()
+        .from(looks)
+        .where(and(eq(looks.userId, userId), eq(looks.outfitId, outfit.id), isNull(looks.archivedAt)))
+        .for("update");
+      // Removed in the moment between the insert and the read.
+      if (!existing) return null;
+      if (sameSlots(existing.slots as Outfit["slots"], outfit.slots)) return { look: rowToLook(existing), created: false };
+      const [changed] = await tx
+        .update(looks)
+        .set({ slots: outfit.slots, updatedAt: new Date() })
+        .where(eq(looks.id, existing.id))
+        .returning();
+      return { look: rowToLook(changed), created: false };
+    }
 
     const saved = rowToLook(row);
     await tx.insert(outfitEvents).values({
@@ -103,6 +139,7 @@ export async function saveLookForUser(userId: string, input: unknown): Promise<L
     });
     return { look: saved, created: true };
   });
+  if (!result) return { ok: false, errors: ["Could not save this look. Try again."] };
 
   // Phase 3 (taste memory): learn from the "saved" event after the response is sent.
   if (result.created) after(() => refreshTasteAfterEvent(userId, result.look.styleId));
@@ -159,16 +196,24 @@ export async function archiveLookForUser(userId: string, id: string): Promise<Lo
   return { ok: true };
 }
 
-/** A wear within this long of the last one is the same wear (a retry, a double tap). */
+/** Without a time zone, a wear within this long of the last one is the same wear. */
 const SAME_WEAR_MS = 6 * 60 * 60 * 1000;
+
+/** Where the person is, so "today" is their calendar day. The native app does not say. */
+type Whereabouts = { timeZone?: string };
+
+function isSameWear(last: Date, now: Date, { timeZone }: Whereabouts): boolean {
+  if (timeZone) return dayKey(last, timeZone) === dayKey(now, timeZone);
+  return now.getTime() - last.getTime() < SAME_WEAR_MS;
+}
 
 /**
  * Marks a look as worn today: bumps the count and records a "worn" event.
  * The row is locked for the read and the increment, so concurrent wears
- * can't both read the old count; a second wear within six hours of the last
- * one returns the look unchanged.
+ * can't both read the old count; a second wear on the same day (a retry, a
+ * double tap) returns the look unchanged.
  */
-export async function markWornForUser(userId: string, id: string): Promise<LookResult> {
+export async function markWornForUser(userId: string, id: string, where: Whereabouts = {}): Promise<LookResult> {
   if (!UUID_RE.test(id)) return { ok: false, errors: NOT_FOUND };
 
   const now = new Date();
@@ -180,7 +225,7 @@ export async function markWornForUser(userId: string, id: string): Promise<LookR
       .for("update")
       .limit(1);
     if (!current) return null;
-    if (current.lastWornAt && now.getTime() - current.lastWornAt.getTime() < SAME_WEAR_MS) {
+    if (current.lastWornAt && isSameWear(current.lastWornAt, now, where)) {
       return { look: rowToLook(current), counted: false };
     }
 
@@ -209,6 +254,43 @@ export async function markWornForUser(userId: string, id: string): Promise<LookR
   if (result.counted) after(() => refreshTasteAfterEvent(userId, result.look.styleId));
 
   return { ok: true, look: result.look };
+}
+
+/** Takes back today's "worn" on a look. A look not worn today comes back as it is. */
+export async function undoWornForUser(userId: string, id: string, { timeZone = "UTC" }: Whereabouts): Promise<LookResult> {
+  if (!UUID_RE.test(id)) return { ok: false, errors: NOT_FOUND };
+
+  const today = dayKey(new Date(), timeZone);
+  const look = await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(looks)
+      .where(and(eq(looks.id, id), eq(looks.userId, userId)))
+      .for("update");
+    if (!current) return null;
+
+    const [last, before] = await tx
+      .select({ id: outfitEvents.id, createdAt: outfitEvents.createdAt })
+      .from(outfitEvents)
+      .where(and(eq(outfitEvents.userId, userId), eq(outfitEvents.lookId, id), eq(outfitEvents.type, "worn")))
+      .orderBy(desc(outfitEvents.createdAt))
+      .limit(2);
+    if (!last || dayKey(last.createdAt, timeZone) !== today) return rowToLook(current);
+
+    await tx.delete(outfitEvents).where(eq(outfitEvents.id, last.id));
+    const [row] = await tx
+      .update(looks)
+      .set({
+        wornCount: sql`greatest(${looks.wornCount} - 1, 0)`,
+        lastWornAt: before?.createdAt ?? null,
+        updatedAt: new Date(),
+      })
+      .where(eq(looks.id, id))
+      .returning();
+    return rowToLook(row);
+  });
+
+  return look ? { ok: true, look } : { ok: false, errors: NOT_FOUND };
 }
 
 /** An active look of this generation with exactly these slots. */

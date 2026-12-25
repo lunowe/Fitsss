@@ -24,17 +24,15 @@ export default async function TastePage() {
   for (const block of blocks) {
     blockInfo[block.id] = {
       id: block.id,
-      // A tile is 72px wide, so the type reads better than the full label; the
-      // whole thing is on the link's title.
-      label: typeLabelOf(block),
-      title: block.label,
+      title: typeLabelOf(block),
+      label: block.label,
       typeId: block.typeId,
       variant: block.variant,
       fit: block.fit,
       pattern: block.pattern,
-      color: block.color.hex,
-      secondaryColor: block.secondaryColor?.hex,
-      patternColor: block.patternColor?.hex,
+      color: { hex: block.color.hex },
+      secondaryColor: block.secondaryColor ? { hex: block.secondaryColor.hex } : null,
+      patternColor: block.patternColor ? { hex: block.patternColor.hex } : null,
     };
   }
 
@@ -45,7 +43,7 @@ export default async function TastePage() {
       <LargeTitleHeader
         leading={<BackButton href="/you" label="You" />}
         title="Taste"
-        subtitle={`Learned from ${choices} ${choices === 1 ? "choice" : "choices"}`}
+        subtitle={choices ? `${choices} ${choices === 1 ? "choice" : "choices"} made so far` : "What your fits lean towards"}
       />
       <TasteScreen
         overview={overview}

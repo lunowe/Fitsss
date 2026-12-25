@@ -31,7 +31,7 @@ import {
 import { cleanText, clipText, hasVisibleText, MAX_TRIP_NAME_LENGTH } from "@/domain";
 import { isUuid } from "@/lib/llm/generation-request";
 import type { WeatherGuidance } from "@/lib/llm/outfit-prompt";
-import { callStructured, providerConfigured } from "@/lib/llm/provider";
+import { callStructured, providerConfigured, userFacingLlmError } from "@/lib/llm/provider";
 import { TRIP_SYSTEM_PROMPT, buildTripPrompt, resolveTripOutput, tripOutputSchema } from "@/lib/llm/trip-prompt";
 import { mockTripPlan } from "@/lib/trip/mock-plan";
 import { rowToBlock } from "@/server/blocks-queries";
@@ -39,6 +39,7 @@ import { loadActiveBlocks, loadStyle } from "@/server/generate-core";
 import { getLlmSettingsForUser } from "@/server/settings-queries";
 import { tasteNotesForPrompt } from "@/server/taste-core";
 import { tripWeather } from "@/server/trip-weather";
+import { consumeQuota } from "@/server/usage";
 
 /**
  * Trips: create one (place, dates, options, the weather), pack it (one model
@@ -319,8 +320,9 @@ async function runPlan(
   const llm = await getLlmSettingsForUser(userId);
   const mock = llm.provider === "mock";
   if (!mock) {
-    const configured = providerConfigured(llm);
-    if (!configured.ok) return { ok: false, code: "not-configured", error: configured.error };
+    if (!providerConfigured(llm).ok) {
+      return { ok: false, code: "not-configured", error: "Packing is unavailable right now. Try again later." };
+    }
     if (!takePackingSlot(userId)) {
       return {
         ok: false,
@@ -392,6 +394,12 @@ async function runPlan(
             ? undefined
             : `Your previous answer could not be used as it was: ${best.problems.slice(0, 6).join("; ")}. Fix exactly these, keep the rest, and return an outfit for every date.`,
       });
+      // A second try is a second bill.
+      const quota = await consumeQuota(userId, "trip");
+      if (!quota.ok) {
+        if (best) break;
+        return { ok: false, code: "rate-limited", error: quota.error };
+      }
       usage.attempts += 1;
       const answer = await callStructured(
         {
@@ -407,7 +415,7 @@ async function runPlan(
       if (!answer.ok) {
         if (answer.code === "invalid-output" && attempt === 0) continue;
         if (best) break;
-        return { ok: false, code: answer.code === "not-configured" ? "not-configured" : "llm", error: answer.error };
+        return { ok: false, code: answer.code === "not-configured" ? "not-configured" : "llm", error: userFacingLlmError(answer) };
       }
       model = answer.model;
       usage.inputTokens += answer.usage.inputTokens;

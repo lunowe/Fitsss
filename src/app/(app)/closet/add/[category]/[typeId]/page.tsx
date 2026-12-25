@@ -1,13 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Configurator } from "@/components/closet/add/Configurator";
-import { CATALOG, categoryIdOf, getPieceType } from "@/domain";
-import { applyUserCatalog } from "@/server/catalog-queries";
 
-/** Built-ins are prerenderable; custom types render on demand. */
-export function generateStaticParams() {
-  return CATALOG.map((type) => ({ category: type.category, typeId: type.id }));
-}
+import { Configurator } from "@/components/closet/add/Configurator";
+import { CATEGORIES, categoryIdOf, getPieceType } from "@/domain";
+import { closetSummary } from "@/server/blocks-queries";
+import { applyUserCatalog } from "@/server/catalog-queries";
 
 export async function generateMetadata({
   params,
@@ -19,9 +16,10 @@ export async function generateMetadata({
 
 export default async function ConfigurePiecePage({ params }: PageProps<"/closet/add/[category]/[typeId]">) {
   const { category, typeId } = await params;
+  const { byCategory } = await closetSummary();
   await applyUserCatalog();
   const type = getPieceType(typeId);
   if (!type || categoryIdOf(type) !== category) notFound();
 
-  return <Configurator type={type} />;
+  return <Configurator type={type} owned={CATEGORIES.filter((c) => byCategory[c] > 0)} />;
 }

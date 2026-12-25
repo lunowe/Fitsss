@@ -8,8 +8,6 @@ type Ctx = RouteContext<"/api/v1/inspos/[id]/restyle">;
 const FAILURES: Record<Exclude<GenerateErrorCode, "invalid">, { status: number; code: Parameters<typeof failure>[1] }> = {
   "empty-closet": { status: 409, code: "empty_closet" },
   "too-few-pieces": { status: 409, code: "too_few_pieces" },
-  "not-configured": { status: 503, code: "not_configured" },
-  llm: { status: 502, code: "generation_failed" },
 };
 
 /**

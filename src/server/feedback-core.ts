@@ -64,16 +64,22 @@ export async function recordOutfitEventForUser(
 
   const refs = await ownedRefs(userId, { styleId: raw.styleId, generationId: raw.generationId, lookId: raw.lookId });
 
-  await db.insert(outfitEvents).values({
-    userId,
-    type: type as OutfitEventType,
-    outfit: parsed.value.outfit,
-    reason: storedReason,
-    styleId: refs.styleId,
-    occasion: parsed.value.occasion ?? null,
-    generationId: refs.generationId,
-    lookId: refs.lookId,
-  });
+  try {
+    await db.insert(outfitEvents).values({
+      userId,
+      type: type as OutfitEventType,
+      outfit: parsed.value.outfit,
+      reason: storedReason,
+      styleId: refs.styleId,
+      occasion: parsed.value.occasion ?? null,
+      generationId: refs.generationId,
+      lookId: refs.lookId,
+    });
+  } catch (error) {
+    // Deleted in the moment between the check and the insert.
+    console.warn("[feedback] could not record an outfit event:", error);
+    return { ok: false };
+  }
 
   // Phase 3 (taste memory): learn from this event after the response is sent.
   after(() => refreshTasteAfterEvent(userId, refs.styleId));

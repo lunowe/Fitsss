@@ -5,9 +5,22 @@ const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   revalidatePath: vi.fn(),
   requireUser: vi.fn(),
+  count: vi.fn(),
+  values: vi.fn(),
+  set: vi.fn(),
 }));
 
-vi.mock("@/db", () => ({ db: { transaction: mocks.transaction } }));
+vi.mock("@/db", () => ({
+  db: {
+    transaction: mocks.transaction,
+    update: () => ({
+      set: (values: unknown) => {
+        mocks.set(values);
+        return { where: () => ({ returning: async () => [row] }) };
+      },
+    }),
+  },
+}));
 vi.mock("@/lib/session", () => ({ requireUser: mocks.requireUser }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("server-only", () => ({}));
@@ -19,7 +32,7 @@ vi.mock("@/server/catalog-queries", () => ({
   loadCatalogExtension: async () => ({ categories: [], types: [], art: {} }),
 }));
 
-import { createBlocks } from "./blocks";
+import { createBlocks, updateBlock } from "./blocks";
 import { rowToBlock } from "./blocks-queries";
 
 const now = new Date("2026-01-02T03:04:05.000Z");
@@ -74,11 +87,34 @@ describe("createBlocks", () => {
     mocks.requireUser.mockResolvedValue({ id: "user-1", email: "dev@fitsss.local", name: "Dev" });
     mocks.transaction.mockImplementation(async (callback) =>
       callback({
+        select: () => ({ from: () => ({ where: () => ({ for: async () => [{ id: "user-1" }] }) }) }),
+        $count: mocks.count,
         insert: () => ({
-          values: () => ({ returning: async () => [row] }),
+          values: (values: unknown) => {
+            mocks.values(values);
+            return { returning: async () => [row] };
+          },
         }),
       }),
     );
+    mocks.count.mockResolvedValue(0);
+  });
+
+  const tee = { typeId: "t-shirt", color: white, fit: "relaxed", pattern: "solid", quantity: 1 };
+
+  it("refuses more pieces than one call or one closet can take", async () => {
+    const many = await createBlocks(Array.from({ length: 61 }, () => tee));
+    expect(many.created).toEqual([]);
+    expect(many.failed).toHaveLength(61);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+
+    mocks.count.mockResolvedValue(399);
+    const over = await createBlocks([tee, { typeId: "not-real" }, tee]);
+    expect(over.created).toEqual([]);
+    expect(over.failed.map((f) => f.index)).toEqual([0, 1, 2]);
+    expect(mocks.values).not.toHaveBeenCalled();
+
+    expect((await createBlocks([tee])).created).toHaveLength(1);
   });
 
   it("returns created blocks alongside indexed validation failures", async () => {
@@ -103,5 +139,28 @@ describe("createBlocks", () => {
     ]);
     expect(mocks.transaction).toHaveBeenCalledOnce();
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/closet");
+  });
+});
+
+describe("updateBlock", () => {
+  it("writes null for a field the person cleared, so it is really cleared", async () => {
+    mocks.requireUser.mockResolvedValue({ id: "user-1", email: "", name: "" });
+    await updateBlock(row.id, {
+      typeId: "t-shirt",
+      color: white,
+      fit: "regular",
+      pattern: "solid",
+      quantity: 1,
+    });
+    expect(mocks.set).toHaveBeenCalledWith(
+      expect.objectContaining({
+        secondaryColor: null,
+        variant: null,
+        material: null,
+        weight: null,
+        nickname: null,
+        notes: null,
+      }),
+    );
   });
 });

@@ -26,5 +26,8 @@ export const POST = withUser(async (request, user) => {
       return failure(503, "not_configured", result.error);
     case "llm":
       return failure(502, "refresh_failed", result.error);
+    case "quota":
+    case "busy":
+      return failure(429, "rate_limited", result.error);
   }
 });

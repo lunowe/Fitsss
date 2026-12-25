@@ -28,5 +28,9 @@ export function inspoFailure(error: InspoError): Response {
       return failure(503, "not_configured", error.error);
     case "llm":
       return failure(502, "analysis_failed", error.error);
+    case "quota":
+      return failure(429, "rate_limited", error.error);
+    case "limit":
+      return failure(409, "limit_reached", error.error);
   }
 }

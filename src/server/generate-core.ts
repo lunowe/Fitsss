@@ -1,11 +1,12 @@
 import "server-only";
 
-import { and, eq, isNull } from "drizzle-orm";
-import { ownedRefs } from "@/server/owned-refs";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { blocks, generations, outfitEvents, styles } from "@/db/schema";
 import {
+  MAX_ACCESSORIES,
   SLOT_CATEGORY,
+  composeOutfits,
   filterClosetForWeather,
   inspirationForPrompt,
   validateOutfit,
@@ -28,12 +29,15 @@ import {
   resolveOutfits,
   type StyleForPrompt,
 } from "@/lib/llm/outfit-prompt";
-import { callStructured, providerConfigured, type StructuredErrorCode } from "@/lib/llm/provider";
+import { callStructured, providerConfigured } from "@/lib/llm/provider";
 import { isUuid, validateWeatherSnapshot } from "@/lib/llm/generation-request";
+import { computeAffinity, type OutfitEventLike } from "@/lib/taste";
 import { rowToBlock } from "@/server/blocks-queries";
+import { ownedRefs } from "@/server/owned-refs";
 import { loadAnalyzedInspo, styleReferenceLines } from "@/server/inspo-core";
 import { getLlmSettingsForUser } from "@/server/settings-queries";
 import { tasteNotesForPrompt } from "@/server/taste-core";
+import { consumeQuota } from "@/server/usage";
 
 /**
  * The generation engine. Lives outside the "use server" boundary so it can take
@@ -41,7 +45,7 @@ import { tasteNotesForPrompt } from "@/server/taste-core";
  * and scripts/try-generate.ts can drive it without a browser.
  */
 
-export type GenerateErrorCode = "not-configured" | "empty-closet" | "too-few-pieces" | "llm" | "invalid";
+export type GenerateErrorCode = "empty-closet" | "too-few-pieces" | "invalid";
 
 export type GenerateOutfitsResult =
   | { ok: true; result: GenerationResult }
@@ -58,7 +62,6 @@ export type SwapSlotInput = {
 export type SwapSlotResult = { ok: true; outfit: Outfit } | { ok: false; error: string };
 
 const MAX_TOKENS = 4000;
-const MAX_ACCESSORIES = 2;
 
 type Usage = {
   inputTokens: number;
@@ -67,15 +70,6 @@ type Usage = {
   cacheCreationInputTokens: number;
   attempts: number;
 };
-
-/* ------------------------------------------------------------------ */
-/* Errors                                                              */
-/* ------------------------------------------------------------------ */
-
-/** Provider codes, narrowed to the two this screen distinguishes. */
-function toGenerateCode(code: StructuredErrorCode): GenerateErrorCode {
-  return code === "not-configured" ? "not-configured" : "llm";
-}
 
 /* ------------------------------------------------------------------ */
 /* Loading                                                             */
@@ -101,91 +95,86 @@ export async function loadStyle(userId: string, styleId: string | undefined): Pr
 }
 
 /* ------------------------------------------------------------------ */
-/* LLM_MOCK — local development without an API key                     */
+/* The built-in stylist                                                 */
 /* ------------------------------------------------------------------ */
 
-type RawOutfit = { name: string; slots: Record<string, unknown>; why: string };
+/** Stored as the generation's model when no language model was involved. */
+export const BUILT_IN_MODEL = "built-in";
+
+/** Recent feedback is plenty to steer sampling; older signals have decayed. */
+const AFFINITY_EVENTS = 200;
+
+async function loadAffinity(userId: string, styleId: string | undefined): Promise<Map<string, number>> {
+  const rows = await db
+    .select({
+      type: outfitEvents.type,
+      outfit: outfitEvents.outfit,
+      reason: outfitEvents.reason,
+      detail: outfitEvents.detail,
+      styleId: outfitEvents.styleId,
+      createdAt: outfitEvents.createdAt,
+    })
+    .from(outfitEvents)
+    .where(eq(outfitEvents.userId, userId))
+    .orderBy(desc(outfitEvents.createdAt))
+    .limit(AFFINITY_EVENTS);
+  const scores = computeAffinity(rows as OutfitEventLike[], { styleId });
+  return new Map([...scores].map(([id, row]) => [id, row.score]));
+}
 
 /**
- * Deterministic stand-in for the model, used only when `LLM_MOCK=1`. It rotates
- * through the weather-filtered candidates so the outfits differ, and adds a
- * layer or outerwear when the weather context asks for one. The outfits it
- * returns still go through `validateOutfit` and are persisted exactly like a
- * real generation, with model "mock".
+ * Composes with src/domain/stylist: no model call, no cost, no waiting. It is
+ * the whole generator when no model is set up, and the safety net when the
+ * model is over quota, unreachable or returns nothing wearable.
  */
-function buildMockOutfits(
-  candidates: Block[],
+async function composeLocally(
+  userId: string,
+  closet: Block[],
   request: GenerationRequest,
-  weatherContext: ReturnType<typeof filterClosetForWeather>,
-  preferred: Partial<OutfitSlots> = {},
-): RawOutfit[] {
-  const inCategory = (category: Category) => candidates.filter((b) => b.category === category);
-  const tops = inCategory("top");
-  const bottoms = inCategory("bottom");
-  const shoes = inCategory("footwear");
-  const layers = inCategory("layer");
-  const outerwear = inCategory("outerwear");
-  const accessories = inCategory("accessory");
-  const fullbody = inCategory("fullbody");
-
-  const at = (list: Block[], i: number): string | undefined =>
-    list.length ? list[i % list.length].id : undefined;
-
-  const available = new Set(candidates.map((b) => b.id));
-  /**
-   * Blocks the inspiration match already picked out. Only the first mock
-   * outfit uses them, so a restyle still shows variety rather than the same
-   * four pieces three times.
-   */
-  const prefer = (slot: keyof Omit<OutfitSlots, "accessories">, i: number): string | undefined => {
-    if (i !== 0) return undefined;
-    const id = preferred[slot];
-    return id && available.has(id) ? id : undefined;
-  };
-
-  const outfits: RawOutfit[] = [];
-  for (let i = 0; i < request.count; i++) {
-    const preferredAccessories = (i === 0 ? (preferred.accessories ?? []) : []).filter((id) =>
-      available.has(id),
-    );
-    const slots: Record<string, unknown> = {
-      footwear: prefer("footwear", i) ?? at(shoes, i),
-      accessories: (preferredAccessories.length
-        ? preferredAccessories.slice(0, MAX_ACCESSORIES)
-        : [at(accessories, i)]
-      ).filter((id): id is string => Boolean(id)),
-    };
-    if ((!tops.length || !bottoms.length) && fullbody.length) {
-      slots.fullbody = prefer("fullbody", i) ?? at(fullbody, i);
-    } else {
-      slots.top = prefer("top", i) ?? at(tops, i);
-      slots.bottom = prefer("bottom", i) ?? at(bottoms, i);
-    }
-    if (weatherContext.layer === "suggested") slots.layer = prefer("layer", i) ?? at(layers, i);
-    if (weatherContext.outerwear === "required") {
-      slots.outerwear = prefer("outerwear", i) ?? at(outerwear, i);
-    }
-
-    // Pinned pieces must appear in every outfit: drop them into their slot.
-    for (const id of request.pinned) {
-      const pinned = candidates.find((b) => b.id === id);
-      if (!pinned) continue;
-      if (pinned.category === "accessory") {
-        const acc = slots.accessories as string[];
-        if (!acc.includes(id)) acc.unshift(id);
-      } else if (pinned.category === "fullbody") {
-        slots.fullbody = id;
-        delete slots.top;
-        delete slots.bottom;
-      } else {
-        slots[pinned.category] = id;
-        if (pinned.category === "top" || pinned.category === "bottom") delete slots.fullbody;
-      }
-    }
-
-    outfits.push({ name: `Mock look ${i + 1}`, slots, why: "Mock outfit: LLM_MOCK is on." });
+  style: StyleForPrompt | null,
+  preferred: Partial<OutfitSlots>,
+): Promise<Outfit[]> {
+  const affinity = await loadAffinity(userId, request.styleId);
+  // Pieces that matched the inspiration picture are strongly favoured, not forced.
+  for (const value of Object.values(preferred)) {
+    for (const id of Array.isArray(value) ? value : [value]) if (id) affinity.set(id, 4);
   }
-  return outfits;
+  return composeOutfits(closet, {
+    weather: request.weather,
+    occasion: request.occasion,
+    count: request.count,
+    pinned: request.pinned,
+    excluded: request.excluded,
+    words: [style?.description, style?.rules, request.steer].filter(Boolean).join("\n"),
+    affinity,
+    seed: crypto.getRandomValues(new Uint32Array(1))[0],
+  }).map(({ name, slots, why, tip }) => ({ id: crypto.randomUUID(), name, slots, why, tip }));
+}
+
+/**
+ * Pins one outfit can honour: one per slot, and no dress over a top. Two pinned
+ * tops would make every outfit invalid and burn two model calls.
+ */
+function usablePins(pinned: string[], byId: Map<string, Block>): string[] {
+  const taken = new Set<Category>();
+  const out: string[] = [];
+  let accessories = 0;
+  for (const id of pinned) {
+    const block = byId.get(id);
+    if (!block) continue;
+    if (block.category === "accessory") {
+      if (accessories++ >= MAX_ACCESSORIES) continue;
+    } else {
+      const clash =
+        taken.has(block.category) ||
+        (block.category === "fullbody" && (taken.has("top") || taken.has("bottom"))) ||
+        ((block.category === "top" || block.category === "bottom") && taken.has("fullbody"));
+      if (clash) continue;
+      taken.add(block.category);
+    }
+    out.push(id);
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -230,38 +219,30 @@ export async function restyleFromInspoForUser(userId: string, input: unknown): P
 
 export async function generateOutfitsForUser(
   userId: string,
-  request: GenerationRequest,
-  options: { tasteNotes?: string } = {},
+  input: GenerationRequest,
+  options: { tasteNotes?: string; builtIn?: boolean } = {},
 ): Promise<GenerateOutfitsResult> {
-  const llm = await getLlmSettingsForUser(userId);
-  const mock = llm.provider === "mock";
-
-  if (!mock) {
-    const configured = providerConfigured(llm);
-    if (!configured.ok) return { ok: false, code: "not-configured", error: configured.error };
-  }
-
   const active = await loadActiveBlocks(userId);
   if (active.length === 0) {
     return { ok: false, code: "empty-closet", error: "Your closet is empty. Add a few pieces first." };
   }
 
-  const weatherContext = filterClosetForWeather(active, request.weather);
-
-  const excluded = new Set(request.excluded);
   const byId = new Map(active.map((b) => [b.id, b]));
-  const chosen = new Map<string, Block>();
-  for (const block of weatherContext.wearable) {
-    if (!excluded.has(block.id)) chosen.set(block.id, block);
-  }
   // A pin that is not (or no longer) an active piece of this closet can never
-  // be satisfied: say so before paying for a model call that must fail.
-  if (request.pinned.some((id) => !byId.has(id))) {
+  // be satisfied: say so rather than quietly styling around something else.
+  if (input.pinned.some((id) => !byId.has(id))) {
     return {
       ok: false,
       code: "invalid",
       error: "A pinned piece is no longer in your closet. Unpin it and try again.",
     };
+  }
+  let request = { ...input, pinned: usablePins(input.pinned, byId) };
+  const weatherContext = filterClosetForWeather(active, request.weather);
+  const excluded = new Set(request.excluded);
+  const chosen = new Map<string, Block>();
+  for (const block of weatherContext.wearable) {
+    if (!excluded.has(block.id)) chosen.set(block.id, block);
   }
   // Pinned pieces survive the weather filter: the user asked for them on purpose.
   for (const id of request.pinned) {
@@ -310,13 +291,17 @@ export async function generateOutfitsForUser(
     request.styleId && isUuid(request.styleId) ? await styleReferenceLines(userId, request.styleId) : [];
 
   // Phase 3 (taste memory): fall back to the learned notes when the caller
-  // passed none. Resolved on the mock path too, so LLM_MOCK exercises it.
-  const tasteNotes =
-    options.tasteNotes ?? (await tasteNotesForPrompt(userId, request.styleId ?? null));
+  // passed none.
   const candidateMap = new Map(candidates.map((b) => [b.id, b]));
+  const llm = await getLlmSettingsForUser(userId);
+  const wantsModel = !options.builtIn && llm.provider !== "mock" && providerConfigured(llm).ok;
+  const useModel = wantsModel && (await consumeQuota(userId, "generate")).ok;
+  const tasteNotes = useModel
+    ? (options.tasteNotes ?? (await tasteNotesForPrompt(userId, request.styleId ?? null)))
+    : "";
   // Overwritten with the id the provider reports, which can differ from the one
   // asked for (OpenRouter resolves ":floor" and friends to a concrete model).
-  let model = mock ? "mock" : llm.models.outfits;
+  let model = llm.models.outfits;
 
   const usage: Usage = {
     inputTokens: 0,
@@ -329,17 +314,9 @@ export async function generateOutfitsForUser(
   let outfits: Outfit[] = [];
   let lastProblems: string[] = [];
 
-  if (mock) {
-    const preferred =
-      inspo?.analysis && inspo.match ? matchToSlots(inspo.match, inspo.analysis) : {};
-    for (const raw of buildMockOutfits(candidates, request, weatherContext, preferred)) {
-      const validated = validateOutfit(raw, candidateMap, request.pinned);
-      if (validated.ok) outfits.push(validated.outfit);
-    }
-    outfits = outfits.slice(0, request.count);
-  }
-
-  for (let attempt = 0; !mock && attempt < 2 && outfits.length === 0; attempt++) {
+  for (let attempt = 0; useModel && attempt < 2 && outfits.length === 0; attempt++) {
+    // A second try is a second bill.
+    if (attempt > 0 && !(await consumeQuota(userId, "generate")).ok) break;
     const prompt = buildOutfitPrompt({
       candidates,
       request,
@@ -374,7 +351,8 @@ export async function generateOutfitsForUser(
         lastProblems = [answer.error];
         continue;
       }
-      return { ok: false, code: toGenerateCode(answer.code), error: answer.error };
+      console.error(`[generate] model call failed (${answer.code}), using the built-in stylist: ${answer.error}`);
+      break;
     }
 
     model = answer.model;
@@ -399,9 +377,15 @@ export async function generateOutfitsForUser(
   }
 
   if (outfits.length === 0) {
+    model = BUILT_IN_MODEL;
+    const preferred = inspo?.analysis && inspo.match ? matchToSlots(inspo.match, inspo.analysis) : {};
+    outfits = await composeLocally(userId, active, request, style, preferred);
+  }
+
+  if (outfits.length === 0) {
     return {
       ok: false,
-      code: "llm",
+      code: "too-few-pieces",
       error: "The stylist could not put together a wearable outfit from these pieces. Try a different occasion or fewer pins.",
     };
   }
@@ -438,7 +422,7 @@ export async function generateOutfitsForUser(
 export async function swapSlotForUser(userId: string, input: SwapSlotInput): Promise<SwapSlotResult> {
   const { generationId, outfitId, slot, toBlockId, fromBlockId } = input ?? {};
 
-  if (!isUuid(generationId) || !isUuid(toBlockId)) {
+  if (!isUuid(generationId) || !isUuid(toBlockId) || (fromBlockId != null && !isUuid(fromBlockId))) {
     return { ok: false, error: "That swap does not look right." };
   }
   if (typeof outfitId !== "string" || !outfitId) {
@@ -516,7 +500,8 @@ export async function swapSlotForUser(userId: string, input: SwapSlotInput): Pro
       return { ok: false, error: "That would leave the outfit without a top and a bottom, or a full-body piece." };
     }
 
-    const updated: Outfit = { ...target, slots };
+    // A changed outfit is a new outfit: a fresh id lets it be saved next to the old one.
+    const updated: Outfit = { ...target, id: crypto.randomUUID(), slots };
     const nextOutfits = outfits.map((o) => (o.id === outfitId ? updated : o));
 
     const occasion =
@@ -528,17 +513,17 @@ export async function swapSlotForUser(userId: string, input: SwapSlotInput): Pro
       styleId: (generation.request as { styleId?: unknown } | null)?.styleId,
     });
 
-      await tx.update(generations).set({ outfits: nextOutfits }).where(eq(generations.id, generationId));
-      await tx.insert(outfitEvents).values({
-        userId,
-        type: "swapped",
-        outfit: updated,
-        detail: { slot, fromId: fromBlockId ?? null, toId: toBlockId },
-        styleId,
-        occasion,
-        generationId,
-      });
+    await tx.update(generations).set({ outfits: nextOutfits }).where(eq(generations.id, generationId));
+    await tx.insert(outfitEvents).values({
+      userId,
+      type: "swapped",
+      outfit: updated,
+      detail: { slot, fromId: fromBlockId ?? null, toId: toBlockId },
+      styleId,
+      occasion,
+      generationId,
+    });
 
-      return { ok: true, outfit: updated };
+    return { ok: true, outfit: updated };
   });
 }

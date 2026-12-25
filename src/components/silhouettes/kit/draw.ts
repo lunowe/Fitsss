@@ -237,6 +237,8 @@ const compact = (markup: string) => markup.replace(/(var\(--icon-[a-z0-9-]+), ?#
 
 /** The design-space bounds each piece was framed around (its `extent`), by piece. */
 const EXTENTS = new WeakMap<KitPiece, Box>();
+/** The bounds of the drawing itself. Reframing moves the extent, never these. */
+const DRAWN = new WeakMap<KitPiece, Box>();
 
 /** A square viewBox around `box` plus `FRAME_PAD`, centered. */
 function squareFrame([x, y, w, h]: Box): string {
@@ -272,7 +274,17 @@ export function piece(parts: PieceParts): KitPiece {
     layers,
   };
   EXTENTS.set(result, extent);
+  DRAWN.set(result, extent);
   return result;
+}
+
+/**
+ * The bounds of the drawing itself, in design units. Unlike `extentOf` they
+ * ignore how a type's fits share a frame, so they are true sizes: a maxi is
+ * longer than a mini by exactly as much as the cloth is.
+ */
+export function drawnBoxOf(p: KitPiece): Box {
+  return DRAWN.get(p) ?? extentOf(p);
 }
 
 /** The bounds a piece was framed around: its extent, or its viewBox for pieces not built here. */
@@ -287,6 +299,7 @@ export function extentOf(p: KitPiece): Box {
 export function reframe(p: KitPiece, box: Box): KitPiece {
   const result: KitPiece = { ...p, viewBox: squareFrame(box) };
   EXTENTS.set(result, box);
+  DRAWN.set(result, drawnBoxOf(p));
   return result;
 }
 

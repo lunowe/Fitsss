@@ -37,38 +37,50 @@ export function InspoActions({
 
   function chooseStyle(next: string | null) {
     startTransition(async () => {
-      const result = await setInspoStyle({ id, styleId: next });
-      if (!result.ok) {
-        toast(result.error);
-        return;
+      try {
+        const result = await setInspoStyle({ id, styleId: next });
+        if (!result.ok) {
+          toast(result.error);
+          return;
+        }
+        setStyleOpen(false);
+        router.refresh();
+      } catch {
+        toast("Could not set the style. Check your connection.");
       }
-      setStyleOpen(false);
-      router.refresh();
     });
   }
 
   function saveNote() {
     startTransition(async () => {
-      const result = await setInspoNote({ id, note: draft.trim() });
-      if (!result.ok) {
-        toast(result.error);
-        return;
+      try {
+        const result = await setInspoNote({ id, note: draft.trim() });
+        if (!result.ok) {
+          toast(result.error);
+          return;
+        }
+        setNoteOpen(false);
+        router.refresh();
+      } catch {
+        toast("Could not save your note. Check your connection.");
       }
-      setNoteOpen(false);
-      router.refresh();
     });
   }
 
   function remove() {
     startTransition(async () => {
-      const result = await deleteInspo(id);
-      if (!result.ok) {
-        toast("Could not remove this picture");
-        return;
+      try {
+        const result = await deleteInspo(id);
+        if (!result.ok) {
+          toast("Could not remove this picture");
+          return;
+        }
+        setConfirmOpen(false);
+        router.push("/looks?tab=inspo");
+        router.refresh();
+      } catch {
+        toast("Could not remove this picture. Check your connection.");
       }
-      setConfirmOpen(false);
-      router.push("/inspo");
-      router.refresh();
     });
   }
 
@@ -82,7 +94,7 @@ export function InspoActions({
                 <BookMarked aria-hidden />
               </RowIcon>
             }
-            title="Use as reference for a style"
+            title="Reference for a style"
             subtitle={currentStyle?.name ?? "None"}
             chevron
             onClick={() => setStyleOpen(true)}
@@ -141,7 +153,7 @@ export function InspoActions({
         </InsetGroup>
         {styles.length === 0 ? (
           <p className="mt-3 text-footnote text-label-2">
-            You have no styles yet. Add one on the Styles tab first.
+            You have no styles yet. Add one under You, Styles.
           </p>
         ) : null}
       </Sheet>
@@ -171,7 +183,7 @@ export function InspoActions({
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title="Remove this picture?"
-        description="The picture and its analysis are deleted. Looks you saved from it stay."
+        description="The picture is deleted for good. Looks you saved from it stay."
         footer={
           <div className="space-y-2">
             <Button variant="destructive" className="w-full" onClick={remove} disabled={pending}>
@@ -183,7 +195,7 @@ export function InspoActions({
           </div>
         }
       >
-        <p className="pb-2 text-callout text-label-2">This cannot be undone.</p>
+        <p className="pb-2 text-callout text-label-2">Your closet does not change.</p>
       </Sheet>
     </>
   );

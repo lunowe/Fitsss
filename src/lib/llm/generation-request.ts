@@ -20,6 +20,8 @@ export const MAX_STEER_LENGTH = 200;
 /** Defensive cap so a hostile payload cannot blow up the prompt. */
 export const MAX_ID_LIST_LENGTH = 20;
 
+const WEATHER_SOURCES = ["forecast", "manual", "season"] as const satisfies readonly WeatherSnapshot["source"][];
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export function isUuid(value: unknown): value is string {
@@ -68,8 +70,8 @@ export function validateWeatherSnapshot(
     errors.push("weather.condition is not a known condition");
   }
 
-  const source = input.source === "manual" || input.source === "forecast" ? input.source : undefined;
-  if (!source) errors.push("weather.source must be \"forecast\" or \"manual\"");
+  const source = WEATHER_SOURCES.find((s) => s === input.source);
+  if (!source) errors.push(`weather.source must be one of ${WEATHER_SOURCES.join(", ")}`);
 
   const precipitation = optionalNumber(input.precipitationChance);
   if (precipitation !== undefined && (precipitation < 0 || precipitation > 100)) {
@@ -91,7 +93,7 @@ export function validateWeatherSnapshot(
       lowC: plausible(optionalNumber(input.lowC)),
       precipitationChance: precipitation,
       condition: condition as WeatherCondition,
-      source: source as "forecast" | "manual",
+      source: source as WeatherSnapshot["source"],
       place,
     },
   };

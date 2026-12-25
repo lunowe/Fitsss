@@ -1,34 +1,23 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 
-import { Chip, ChipRow, InsetGroup, Row, SectionFooter, SectionHeader } from "@/components/shell";
-import { Silhouette } from "@/components/silhouettes";
+import { Chip, ChipRow, InsetGroup, Row, SectionFooter } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PaperPiece, PieceShelf, type PaperPieceBlock } from "@/components/you/PaperPiece";
 import { MAX_LINE_LENGTH, type TasteLine, type TasteProfile } from "@/lib/taste";
 import { cn } from "@/lib/utils";
 import { addTasteLine, refreshTasteNotes, removeTasteLine } from "@/server/taste";
 
 /** Everything a piece strip needs to draw a tile, resolved on the server. */
-export interface TasteBlockInfo {
-  id: string;
+export type TasteBlockInfo = PaperPieceBlock & {
   /** Short caption under the tile, e.g. "Jeans". */
-  label: string;
-  /** The full piece label, for the tooltip and the silhouette's accessible name. */
   title: string;
-  typeId: string;
-  variant?: string;
-  fit?: string;
-  pattern?: string;
-  color: string;
-  secondaryColor?: string;
-  patternColor?: string;
-}
+};
 
 export interface StyleOption {
   id: string;
@@ -46,7 +35,7 @@ const OVERALL = "overall";
 const FADE_MS = 150;
 
 /**
- * A coarse clock for "Refreshed 2 h ago". The wall time is read outside render
+ * A coarse clock for "Last read 2 hours ago". The wall time is read outside render
  * and frozen between ticks, so the snapshot is stable and the server renders
  * the "not known yet" branch (0) that the client hydrates into.
  */
@@ -86,15 +75,15 @@ function emptyProfile(styleId: string | null, totalEvents: number): TasteProfile
   };
 }
 
-/** "just now" / "12 min ago" / "2 h ago" / "3 d ago". */
+/** "just now", "12 minutes ago", "2 hours ago", "3 days ago". */
 function ago(iso: string, now: number): string {
   const seconds = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
   if (seconds < 60) return "just now";
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return `${plural(minutes, "minute", "minutes")} ago`;
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return `${Math.round(hours / 24)} d ago`;
+  if (hours < 24) return `${plural(hours, "hour", "hours")} ago`;
+  return `${plural(Math.round(hours / 24), "day", "days")} ago`;
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -131,7 +120,7 @@ function LineRow({
         subtitle={
           line.source === "user"
             ? "You said this"
-            : `Seen ${line.evidence ?? 0}×`
+            : `Seen ${line.evidence ?? 0} ${line.evidence === 1 ? "time" : "times"}`
         }
         className="[&_.truncate]:whitespace-normal"
         trailing={
@@ -140,7 +129,7 @@ function LineRow({
             aria-label={`Delete “${line.text}”`}
             onClick={onRemove}
             disabled={removing}
-            className="-my-2 flex size-11 items-center justify-center rounded-full text-label-3 transition-opacity duration-150 active:opacity-50 disabled:opacity-30"
+            className="-my-2 flex size-11 items-center justify-center rounded-full text-label-2 transition-opacity duration-150 active:opacity-50 disabled:opacity-30"
           >
             <X size={18} strokeWidth={2} aria-hidden />
           </button>
@@ -211,48 +200,23 @@ function AddLine({ onAdd, pending }: { onAdd: (text: string) => void; pending: b
   );
 }
 
-function PieceTile({ block }: { block: TasteBlockInfo }) {
-  return (
-    <Link
-      href={`/closet/${block.id}`}
-      title={block.title}
-      className="block w-[72px] shrink-0 transition-transform duration-150 ease-out active:scale-[0.97]"
-    >
-      <div className="flex aspect-square items-center justify-center overflow-hidden rounded-[10px] bg-card-2">
-        <Silhouette
-          typeId={block.typeId}
-          variant={block.variant}
-          color={block.color}
-          secondaryColor={block.secondaryColor}
-          fit={block.fit}
-          pattern={block.pattern}
-          patternColor={block.patternColor}
-          size={44}
-          title={block.title}
-        />
-      </div>
-      <p className="mt-1 truncate text-caption text-label-2">{block.label}</p>
-    </Link>
-  );
-}
-
 function PieceStrip({ title, blocks }: { title: string; blocks: TasteBlockInfo[] }) {
   return (
-    <div className="py-3">
-      <p className="px-4 text-footnote text-label-2">{title}</p>
-      <div className="mt-2 flex gap-3 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <section>
+      <h2 className="px-4 text-title-2">{title}</h2>
+      <PieceShelf className="mt-3">
         {blocks.map((block) => (
-          <PieceTile key={block.id} block={block} />
+          <PaperPiece key={block.id} block={block} href={`/closet/${block.id}`} title={block.title} className="w-28" />
         ))}
-      </div>
-    </div>
+      </PieceShelf>
+    </section>
   );
 }
 
 /**
  * The Taste screen: what Fitsss thinks you like, per style. Everything is
- * editable — lines can be deleted or written by hand, and "Refresh now" asks
- * the model to read the latest choices again.
+ * editable — lines can be deleted or written by hand, and "Read my latest
+ * choices" goes over what has been saved, worn and skipped since.
  */
 export function TasteScreen({
   overview,
@@ -268,7 +232,7 @@ export function TasteScreen({
   const [scope, setScope] = useState<string>(OVERALL);
   const [pending, startTransition] = useTransition();
   const [removing, setRemoving] = useState<string[]>([]);
-  const [notConfigured, setNotConfigured] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   // 0 until the clock store is subscribed, i.e. on the server and until hydration.
   const now = useSyncExternalStore(subscribeClock, clockSnapshot, serverClockSnapshot);
 
@@ -300,12 +264,16 @@ export function TasteScreen({
 
   function add(kind: "like" | "avoid", text: string) {
     startTransition(async () => {
-      const result = await addTasteLine({ styleId, text, kind });
-      if (!result.ok) {
-        toast(firstError(result.errors) ?? "Could not add that line");
-        return;
+      try {
+        const result = await addTasteLine({ styleId, text, kind });
+        if (!result.ok) {
+          toast(firstError(result.errors) ?? "Could not add that line");
+          return;
+        }
+        apply(result.profile);
+      } catch {
+        toast("Could not add that line. Check your connection.");
       }
-      apply(result.profile);
     });
   }
 
@@ -313,27 +281,37 @@ export function TasteScreen({
     setRemoving((current) => [...current, lineId]);
     window.setTimeout(() => {
       startTransition(async () => {
-        const result = await removeTasteLine({ styleId, lineId });
-        setRemoving((current) => current.filter((id) => id !== lineId));
-        if (!result.ok) {
-          toast(firstError(result.errors) ?? "Could not delete that line");
-          return;
+        try {
+          const result = await removeTasteLine({ styleId, lineId });
+          if (!result.ok) {
+            toast(firstError(result.errors) ?? "Could not delete that line");
+            return;
+          }
+          apply(result.profile);
+        } catch {
+          toast("Could not delete that line. Check your connection.");
+        } finally {
+          setRemoving((current) => current.filter((id) => id !== lineId));
         }
-        apply(result.profile);
       });
     }, FADE_MS);
   }
 
   function refresh() {
-    setNotConfigured(false);
+    setUnavailable(false);
     startTransition(async () => {
-      const result = await refreshTasteNotes({ styleId });
-      if (!result.ok) {
-        if (result.code === "not-configured") setNotConfigured(true);
-        else toast(result.error);
-        return;
+      try {
+        const result = await refreshTasteNotes({ styleId });
+        if (!result.ok) {
+          if (result.code === "not-configured") setUnavailable(true);
+          else if (result.code === "llm") toast("Could not read your choices. Try again in a moment.");
+          else toast(result.error);
+          return;
+        }
+        apply(result.profile);
+      } catch {
+        toast("Could not read your choices. Check your connection.");
       }
-      apply(result.profile);
     });
   }
 
@@ -361,14 +339,14 @@ export function TasteScreen({
 
       {anyLines ? null : (
         <SectionFooter className="mt-1">
-          Fitsss keeps a short list of what you tend to like and skip, per style. It shapes every
-          outfit. You can delete anything or add your own.
+          A short list of what you like and skip, overall and per style. It shapes your fits. Delete
+          anything, or add your own.
         </SectionFooter>
       )}
 
-      <div className="space-y-6 pt-4">
+      <div className="space-y-8 pt-4">
         <section>
-          <SectionHeader>Likes</SectionHeader>
+          <h2 className="mb-3 px-4 text-title-2">Likes</h2>
           <InsetGroup className="mx-4">
             {profile.lines.map((line) => (
               <LineRow
@@ -381,14 +359,12 @@ export function TasteScreen({
             <AddLine pending={pending} onAdd={(text) => add("like", text)} />
           </InsetGroup>
           {profile.lines.length === 0 ? (
-            <SectionFooter>
-              Nothing learned yet. Save, wear, or nope a few outfits and refresh.
-            </SectionFooter>
+            <SectionFooter>Nothing yet. Save and wear a few fits, or write the first line yourself.</SectionFooter>
           ) : null}
         </section>
 
         <section>
-          <SectionHeader>Avoid</SectionHeader>
+          <h2 className="mb-3 px-4 text-title-2">Avoid</h2>
           <InsetGroup className="mx-4">
             {profile.avoid.map((line) => (
               <LineRow
@@ -401,54 +377,27 @@ export function TasteScreen({
             <AddLine pending={pending} onAdd={(text) => add("avoid", text)} />
           </InsetGroup>
           {profile.avoid.length === 0 ? (
-            <SectionFooter>
-              Nothing learned yet. Save, wear, or nope a few outfits and refresh.
-            </SectionFooter>
+            <SectionFooter>Nothing yet. Skipping a fit and saying why is how this fills up.</SectionFooter>
           ) : null}
         </section>
 
-        {favorites.length || skipped.length ? (
-          <section>
-            <SectionHeader>Pieces</SectionHeader>
-            <div className="mx-4 overflow-hidden rounded-xl bg-card">
-              {favorites.length ? <PieceStrip title="You reach for" blocks={favorites} /> : null}
-              {favorites.length && skipped.length ? (
-                <div className="ml-4 border-t border-separator" />
-              ) : null}
-              {skipped.length ? <PieceStrip title="You tend to skip" blocks={skipped} /> : null}
-            </div>
-          </section>
-        ) : null}
+        {favorites.length ? <PieceStrip title="You reach for" blocks={favorites} /> : null}
+        {skipped.length ? <PieceStrip title="You tend to skip" blocks={skipped} /> : null}
 
-        <section>
-          {notConfigured ? (
-            <InsetGroup className="mx-4 mb-3">
-              <div className="px-4 py-3 text-subhead text-label-2">
-                Add ANTHROPIC_API_KEY to .env.local and restart the server.
-              </div>
-            </InsetGroup>
-          ) : null}
-          <div className="px-4">
-            <Button variant="secondary" className="w-full" onClick={refresh} disabled={pending}>
-              {pending ? (
-                <Loader2
-                  size={18}
-                  strokeWidth={2}
-                  className="animate-spin motion-reduce:animate-none"
-                  aria-hidden
-                />
-              ) : null}
-              {pending ? "Reading your choices…" : "Refresh now"}
-            </Button>
-            <p className="mt-2 text-center text-footnote text-label-2">
-              {profile.lastRefreshedAt
-                ? now
-                  ? `Refreshed ${ago(profile.lastRefreshedAt, now)} · `
-                  : "Refreshed · "
-                : "Never refreshed · "}
-              {profile.eventCount} of {plural(profile.totalEvents, "choice", "choices")} considered
-            </p>
-          </div>
+        <section className="px-4 text-center">
+          <Button variant="secondary" className="w-full" onClick={refresh} disabled={pending || unavailable}>
+            {pending ? (
+              <Loader2 size={18} strokeWidth={2} className="animate-spin motion-reduce:animate-none" aria-hidden />
+            ) : null}
+            {pending ? "Reading your choices…" : "Read my latest choices"}
+          </Button>
+          <p className="mt-2 text-footnote text-label-2" role="status">
+            {unavailable
+              ? "Reading your choices is unavailable right now. Lines you write yourself still count."
+              : profile.lastRefreshedAt
+                ? `Last read ${now ? ago(profile.lastRefreshedAt, now) : "recently"}, from ${plural(profile.eventCount, "choice", "choices")}.`
+                : "Not read yet."}
+          </p>
         </section>
       </div>
     </div>

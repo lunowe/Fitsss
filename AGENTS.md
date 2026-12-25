@@ -12,7 +12,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Personal wardrobe app. The closet is made of abstract *blocks* (piece type + color, fit,
 material, pattern, weight), not photos. Outfits are generated from those blocks. Mobile first.
-Single user for now. See `DESIGN.md` for the visual system, `src/domain` for the model.
+Multi-user and public: treat every input as hostile and every model call as money. See `DESIGN.md` for the visual system, `src/domain` for the model.
 
 ## Commands
 
@@ -34,15 +34,20 @@ Local Postgres runs via Homebrew on `localhost:5432`, database `fitsss`. Env liv
 ## Layout
 
 ```
-src/app/(app)/…          authenticated app routes (today, closet, looks, styles, you)
+src/app/page.tsx         public landing page
+src/app/(app)/…          authenticated app routes (today, closet, mix, looks, trips, styles, you)
+src/app/f/[id]/          public shared fit: page, vote, OG image
 src/app/(auth)/…         login, register
-src/domain/              pure TS model: types, catalog, colors, materials, derive, validate. No framework imports.
+src/domain/              pure TS model: catalog, derive, validate, stylist (compose + score), backdrops. No framework imports.
 src/db/                  drizzle schema, client, migrations
 src/server/              server actions and queries ("use server"); the only place that touches the db
 src/lib/                 auth client/server helpers, utils
 src/components/ui/       shadcn primitives (generated, restyled to DESIGN.md)
 src/components/shell/    app chrome: TabBar, LargeTitleHeader, Sheet, EmptyState, Toast
-src/components/silhouettes/  one SVG glyph per SilhouetteId
+src/components/silhouettes/  garment drawings: kit/ draws every piece and fit, render.ts owns pattern and ink
+src/components/outfit/   FitSheet collage, layout, score
+src/components/brand/    wordmark
+marketing/               film sources and render script (see marketing/README.md)
 src/components/closet/   closet features (grid, item sheet, add flow under closet/add/)
 ```
 
@@ -53,6 +58,9 @@ src/components/closet/   closet features (grid, item sheet, add flow under close
   string attributes to blocks.
 - **Derived fields are computed on the server** with `derive()` at write time and stored
   denormalized. Clients never compute warmth/formality themselves.
+- **It works without a key.** `composeOutfits()` is the built-in stylist. A model call is an upgrade that
+  falls back to it; never show a user a "not configured" error.
+- **Paid calls go through `consumeQuota()`** (`src/server/usage.ts`), always before the call.
 - **Validation at the boundary.** Server actions call `validateBlockInput` on anything that came
   from the client. Return `{ ok, errors }` shaped results; do not throw for user errors.
 - **Server actions over route handlers** for mutations in the web app. Queries are plain async

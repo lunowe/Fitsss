@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { cleanText, clipText, hasVisibleText } from "./text";
 import { validateBlockInput } from "./validate";
 
-const white = { name: "White", hex: "#ffffff", family: "neutral", paletteId: "white" };
 
 describe("clipText", () => {
   it("never leaves half an emoji behind", () => {
@@ -24,7 +23,8 @@ describe("validateBlockInput text limits", () => {
   it("clips nickname and color name on character boundaries", () => {
     const result = validateBlockInput({
       typeId: "t-shirt",
-      color: { ...white, name: `${"x".repeat(39)}🌈🌈` },
+      // A color of their own: a palette color always takes its name from the palette.
+      color: { hex: "#123456", family: "blue", name: `${"x".repeat(39)}🌈🌈` },
       fit: "regular",
       pattern: "solid",
       quantity: 1,

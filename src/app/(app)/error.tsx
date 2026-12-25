@@ -18,11 +18,11 @@ export default function AppError({
 
   return (
     <Screen>
-      <LargeTitleHeader title="Something broke" />
+      <LargeTitleHeader title="Loose thread" />
       <EmptyState
         icon={TriangleAlert}
         title="That didn’t load"
-        body="The screen hit an error on its way in. Trying again usually clears it."
+        body="This screen ran into an error. Trying again usually fixes it."
         action={
           <Button variant="secondary" className="w-full" onClick={() => retry()}>
             Try again

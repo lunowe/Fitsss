@@ -1,44 +1,30 @@
 import { sentenceCase } from "@/components/closet/labels";
-import { InsetGroup, Row, SectionFooter, SectionHeader } from "@/components/shell";
-import { Silhouette } from "@/components/silhouettes";
-import type { Block, InspoAnalysis, InspoMatch } from "@/domain";
-import { cn } from "@/lib/utils";
+import { InsetGroup, Row } from "@/components/shell";
+import { Silhouette, silhouetteOf } from "@/components/silhouettes";
+import { backdropFor, type Block, type InspoAnalysis, type InspoMatch } from "@/domain";
 
-import { coverageLine, matchWord, pieceColorLine, pieceTypeLabel } from "./labels";
+import { coverageLine, matchLine, pieceColorLine, pieceTypeLabel } from "./labels";
 
-/** The pieces the model saw, in the order it listed them. */
+/** The pieces seen in the picture, in the order they were listed. */
 export function PieceStrip({ analysis }: { analysis: InspoAnalysis }) {
   if (!analysis.pieces.length) return null;
 
   return (
     <section>
-      <SectionHeader>In the picture</SectionHeader>
-      <div className="flex gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <h2 className="px-4 text-title-2">In the picture</h2>
+      <div className="mt-3 flex gap-3 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {analysis.pieces.map((piece, index) => (
-          <div
-            key={`${piece.typeId}-${index}`}
-            className={cn(
-              "w-[104px] shrink-0 rounded-xl bg-card p-2",
-              piece.confidence < 0.5 && "opacity-50",
-            )}
-          >
-            <div className="flex h-14 items-center justify-center rounded-[10px] bg-card-2">
-              <Silhouette
-                typeId={piece.typeId}
-                variant={piece.variant}
-                color={piece.color.hex}
-                secondaryColor={piece.secondaryColor?.hex}
-                fit={piece.fit}
-                pattern={piece.pattern}
-                patternColor={piece.patternColor?.hex}
-                size={44}
-                title={pieceTypeLabel(piece)}
-              />
+          <div key={`${piece.typeId}-${index}`} className="w-28 shrink-0">
+            <div
+              className="aspect-[4/5] overflow-hidden rounded-[20px] p-4"
+              style={{ backgroundColor: backdropFor([piece.color.hex], `${piece.typeId}${index}`).hex }}
+            >
+              <Silhouette {...silhouetteOf(piece)} width="100%" height="100%" className="block" title={pieceTypeLabel(piece)} />
             </div>
-            <p className="mt-1.5 truncate px-0.5 text-caption font-medium text-label">
-              {pieceTypeLabel(piece)}
+            <p className="mt-2 truncate px-1 text-subhead font-semibold">{pieceTypeLabel(piece)}</p>
+            <p className="truncate px-1 text-footnote text-label-2">
+              {piece.confidence < 0.5 ? "Hard to tell" : pieceColorLine(piece)}
             </p>
-            <p className="truncate px-0.5 text-caption text-label-2">{pieceColorLine(piece)}</p>
           </div>
         ))}
       </div>
@@ -58,7 +44,7 @@ function GapDot() {
 
 /**
  * Every pictured piece against the closet: what it matched, and what is simply
- * missing. Matched rows open the piece; gaps stay quiet and red.
+ * missing. Matched rows open the piece.
  */
 export function ClosetMatches({
   analysis,
@@ -75,8 +61,9 @@ export function ClosetMatches({
 
   return (
     <section>
-      <SectionHeader>From your closet</SectionHeader>
-      <div className="px-4">
+      <h2 className="px-4 text-title-2">From your closet</h2>
+      <p className="mt-0.5 px-4 text-subhead text-label-2">{coverageLine(match.coverage)}</p>
+      <div className="mt-3 px-4">
         <InsetGroup>
           {analysis.pieces.map((piece, index) => {
             const matched = matchOf.get(index);
@@ -89,18 +76,12 @@ export function ClosetMatches({
                   href={`/closet/${block.id}`}
                   leading={
                     <Silhouette
-                      typeId={block.typeId}
-                      variant={block.variant}
-                      color={block.color.hex}
-                      secondaryColor={block.secondaryColor?.hex}
-                      fit={block.fit}
-                      pattern={block.pattern}
-                      patternColor={block.patternColor?.hex}
+                      {...silhouetteOf(block)}
                       size={36}
                     />
                   }
                   title={sentenceCase(block.label)}
-                  subtitle={`Matched · ${matchWord(matched.score)}`}
+                  subtitle={matchLine(matched.score)}
                 />
               );
             }
@@ -111,12 +92,11 @@ export function ClosetMatches({
                 key={`gap-${index}`}
                 leading={<GapDot />}
                 title={sentenceCase(gap?.description ?? `${pieceColorLine(piece)} ${pieceTypeLabel(piece).toLowerCase()}`)}
-                subtitle={<span className="text-destructive">Missing</span>}
+                subtitle="Not in your closet"
               />
             );
           })}
         </InsetGroup>
-        <SectionFooter className="px-0">{coverageLine(match.coverage)}</SectionFooter>
       </div>
     </section>
   );

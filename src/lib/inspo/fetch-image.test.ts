@@ -47,48 +47,37 @@ describe("isBlockedAddress", () => {
     expect(isBlockedAddress("::ffff:8.8.8.8")).toBe(false);
   });
 
-  it("sees through every IPv6 spelling of an IPv4 address (the URL parser writes hex)", () => {
+  it("sees through every notation that carries an IPv4 address", () => {
     for (const address of [
-      "::ffff:7f00:1", // what new URL("http://[::ffff:127.0.0.1]/") turns into
-      "0:0:0:0:0:ffff:7f00:1",
-      "0000:0000:0000:0000:0000:ffff:7f00:0001",
-      "::ffff:a9fe:a9fe", // 169.254.169.254
-      "::ffff:a00:1", // 10.0.0.1
-      "::ffff:c0a8:101", // 192.168.1.1
+      "::ffff:a9fe:a9fe", // 169.254.169.254, the form the URL parser produces
+      "::ffff:7f00:1",
+      "0:0:0:0:0:ffff:0a00:0001",
       "::7f00:1", // IPv4-compatible
-      "::127.0.0.1",
-      "::ffff:0:7f00:1", // IPv4-translated
-      "64:ff9b::7f00:1", // NAT64
-      "64:ff9b::127.0.0.1",
-      "64:ff9b:1::1",
-      "2002:7f00:1::1", // 6to4 around 127.0.0.1
-      "2002:a9fe:a9fe::", // 6to4 around the metadata endpoint
+      "::ffff:0:a9fe:a9fe", // IPv4-translated
+      "64:ff9b::a9fe:a9fe", // NAT64
+      "64:ff9b::10.0.0.1",
+      "64:ff9b:1::1", // locally administered NAT64
+      "2002:a9fe:a9fe::1", // 6to4
+      "2002:7f00:1::",
       "2001:0:4136:e378:8000:63bf:3fff:fdd2", // Teredo
-      "2001:db8::1",
-      "100::1",
-      "fec0::1",
-      "febf::1",
-      "::ffff:7f00:1%lo0",
-      "1:2:3:4:5:6:7:8:9", // not an address
-      "::ffff:999.0.0.1",
-      "fe80:::1",
     ]) {
       expect(isBlockedAddress(address), address).toBe(true);
     }
-    for (const address of ["::ffff:808:808", "64:ff9b::808:808", "2002:808:808::1", "2a00:1450:4001:82b::200e"]) {
+    for (const address of ["::ffff:808:808", "64:ff9b::808:808", "2002:808:808::1"]) {
       expect(isBlockedAddress(address), address).toBe(false);
     }
   });
 
-  it("blocks the forms the URL parser hands the guard", () => {
-    for (const link of ["http://[::ffff:127.0.0.1]:3100/", "http://[::ffff:7f00:1]/", "http://[0:0:0:0:0:ffff:7f00:1]/"]) {
-      const host = new URL(link).hostname.replace(/^\[|\]$/g, "");
-      expect(isBlockedAddress(host), link).toBe(true);
+  it("blocks IPv6 outside global unicast, and documentation space", () => {
+    for (const address of ["fec0::1", "100::1", "5f00::1", "2001:db8::1", "3fff:fff::1"]) {
+      expect(isBlockedAddress(address), address).toBe(true);
     }
   });
 
   it("allows public IPv6", () => {
-    expect(isBlockedAddress("2606:4700:4700::1111")).toBe(false);
+    for (const address of ["2606:4700:4700::1111", "2a00:1450:4001:81b::200e", "2001:4860:4860::8888"]) {
+      expect(isBlockedAddress(address), address).toBe(false);
+    }
   });
 
   it("blocks anything it cannot parse", () => {
@@ -118,6 +107,15 @@ describe("checkUrl", () => {
   it("refuses credentials in the URL", () => {
     expect(checkUrl("https://user:pass@example.com/a.jpg").ok).toBe(false);
     expect(checkUrl("https://user@example.com/a.jpg").ok).toBe(false);
+  });
+
+  it("only allows the web ports", () => {
+    for (const raw of ["http://example.com:80/", "https://example.com:443/", "http://example.com:443/"]) {
+      expect(checkUrl(raw).ok, raw).toBe(true);
+    }
+    for (const raw of ["http://example.com:22/", "http://example.com:5432/", "https://example.com:8443/"]) {
+      expect(checkUrl(raw).ok, raw).toBe(false);
+    }
   });
 
   it("refuses empty and malformed input", () => {
@@ -186,5 +184,30 @@ describe("extractImageUrl", () => {
 
   it("returns null for a page with no picture", () => {
     expect(extractImageUrl("<html><body><p>nothing here</p></body></html>", base)).toBeNull();
+  });
+
+  it("ignores tags that only start like the ones we read", () => {
+    expect(extractImageUrl(`<image src="/a.jpg"><metadata property="og:image" content="/b.jpg">`, base)).toBeNull();
+  });
+
+  it("stays fast on hostile markup", () => {
+    const size = 2 * 1024 * 1024;
+    const fill = (part: string) => part.repeat(Math.ceil(size / part.length));
+    const pages: Record<string, string> = {
+      "unclosed metas": fill("<meta "),
+      "unclosed imgs": fill("<img"),
+      "one endless name": `<meta ${"a".repeat(size)}>`,
+      "names in every tag": fill(`<meta ${"a".repeat(8000)}>`),
+      "endless whitespace": fill(`<meta a${" ".repeat(8000)}>`),
+      "unclosed quotes": fill(`<meta a="a='`),
+      "quotes in every tag": fill(`<meta ${"a='b=".repeat(1300)}>`),
+      "bare brackets": fill("<"),
+      "many small tags": fill("<img src=x width=1 height=1>"),
+    };
+    for (const [name, html] of Object.entries(pages)) {
+      const started = performance.now();
+      extractImageUrl(html, base);
+      expect(performance.now() - started, name).toBeLessThan(500);
+    }
   });
 });

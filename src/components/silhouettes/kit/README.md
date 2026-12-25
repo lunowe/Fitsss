@@ -1,10 +1,9 @@
 # The garment kit
 
 Fitsss's own garment drawings, built from code so every piece shares one visual language
-and can be drawn per fit and per pattern. `Silhouette` (`../index.tsx`) resolves a kit
-drawing first (`KIT[kitKey(typeId, variant, fit)]`), lays the piece's pattern between
-`layers.base` and `layers.lines` (`compose.ts`) and falls back to the imported art for
-anything the kit does not cover yet.
+and can be drawn per fit and per pattern. `../render.ts` resolves the drawing
+(`KIT[kitKey(typeId, variant, fit)]`) and lays the piece's pattern between `layers.base` and
+`layers.lines` (`compose.ts`). It covers every built-in type; an admin's own art wins over it.
 
 ## The visual language
 

@@ -5,6 +5,7 @@ import type { Inspo, OccasionId, WeatherSnapshot } from "@/domain";
 import { requireUser } from "@/lib/session";
 import { restyleFromInspoForUser, type GenerateOutfitsResult } from "@/server/generate-core";
 import {
+  MAX_UPLOAD_BYTES,
   analyzeInspoForUser,
   createInspoFromImageForUser,
   createInspoFromUrlForUser,
@@ -20,7 +21,8 @@ import {
  * matched.
  */
 
-export type InspoError = { ok: false; error: string; code: InspoErrorCode };
+/** `inspoId` is set when the picture was stored and only reading it failed: go there, do not re-add it. */
+export type InspoError = { ok: false; error: string; code: InspoErrorCode; inspoId?: string };
 export type InspoActionResult = { ok: true; inspo: Inspo } | InspoError;
 
 function revalidate() {
@@ -35,7 +37,7 @@ export async function createInspoFromUrl(input: { url: string }): Promise<InspoA
   if (!url) return { ok: false, code: "invalid", error: "Paste a link first." };
 
   const result = await createInspoFromUrlForUser(currentUser.id, url);
-  if (result.ok) revalidate();
+  if (result.ok || result.inspoId) revalidate();
   return result;
 }
 
@@ -50,16 +52,23 @@ export async function createInspoFromImage(formData: FormData): Promise<InspoAct
   const sourceUrlValue = formData.get("sourceUrl");
   const sourceUrl = typeof sourceUrlValue === "string" ? sourceUrlValue : null;
 
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return { ok: false, code: "too-large", error: "That picture is too big. Pick a smaller one." };
+  }
+
   const bytes = Buffer.from(await file.arrayBuffer());
   const result = await createInspoFromImageForUser(currentUser.id, { bytes, sourceUrl });
-  if (result.ok) revalidate();
+  if (result.ok || result.inspoId) revalidate();
   return result;
 }
 
-/** Re-runs the vision pass and the closet match. */
-export async function analyzeInspo(id: string): Promise<InspoActionResult> {
+/**
+ * Runs the vision pass and the closet match. With `auto` it runs only for a
+ * picture that was never tried, and otherwise reports how the last try ended.
+ */
+export async function analyzeInspo(id: string, options?: { auto?: boolean }): Promise<InspoActionResult> {
   const currentUser = await requireUser();
-  const result = await analyzeInspoForUser(currentUser.id, id);
+  const result = await analyzeInspoForUser(currentUser.id, id, { auto: options?.auto === true });
   if (result.ok) revalidate();
   return result;
 }

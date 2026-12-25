@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/db", () => ({ db: {} }));
+vi.mock("@/server/usage", () => ({ consumeQuota: async () => ({ ok: true }) }));
 vi.mock("@/server/settings-queries", () => ({
   getLlmSettingsForUser: async () => ({
     provider: state.provider,

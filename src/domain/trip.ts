@@ -1,3 +1,4 @@
+import { daysBetween } from "./days";
 import { cleanText, clipText, hasVisibleText, textLength } from "./text";
 import {
   OUTFIT_SLOTS,
@@ -105,7 +106,7 @@ export function packingSize(block: Pick<Block, "category" | "effectiveWeight" | 
  * every day; trousers and knits go a few days; shoes, coats and accessories
  * are never the limit. With laundry on the way everything washable doubles.
  */
-export function wearsPerPiece(category: Category, laundry: boolean): number {
+export function wearsBeforeWash(category: Category, laundry: boolean): number {
   const factor = laundry ? 2 : 1;
   switch (category) {
     case "top":
@@ -138,11 +139,6 @@ export function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
-}
-
-/** Whole days from `from` to `to` (negative when `to` is earlier). */
-export function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
 
 /** Every date of the trip, first to last, both included. */
@@ -471,7 +467,7 @@ export function wearCounts(days: TripDayPlan[]): Map<string, number> {
 
 /** How many of a piece the days need, given how often one can be worn. */
 export function neededCount(block: Block, uses: number, laundry: boolean): number {
-  const per = wearsPerPiece(block.category, laundry);
+  const per = wearsBeforeWash(block.category, laundry);
   return per === Number.POSITIVE_INFINITY ? 1 : Math.ceil(uses / per);
 }
 

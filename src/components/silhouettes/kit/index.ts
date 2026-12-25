@@ -13,6 +13,7 @@ import { GROUP as TOPS } from "./groups/tops";
 export type { ArtLayers, Box, KitPiece } from "./types";
 export { PATTERN_TILES, type PatternTile } from "./patterns";
 export { anchorTransform, composeLayers, coverTransform } from "./compose";
+export { drawnBoxOf, extentOf } from "./draw";
 
 /**
  * Every kit drawing by key. Keys are `typeId`, `typeId~variant` or
