@@ -199,7 +199,7 @@ export async function archiveLookForUser(userId: string, id: string): Promise<Lo
 /** Without a time zone, a wear within this long of the last one is the same wear. */
 const SAME_WEAR_MS = 6 * 60 * 60 * 1000;
 
-/** Where the person is, so "today" is their calendar day. The native app does not say. */
+/** Where the person is, so "today" is their calendar day. Older builds of the native app do not say. */
 type Whereabouts = { timeZone?: string };
 
 function isSameWear(last: Date, now: Date, { timeZone }: Whereabouts): boolean {

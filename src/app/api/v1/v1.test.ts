@@ -317,6 +317,31 @@ describe.skipIf(!run)("/api/v1", () => {
     }, 60_000);
   });
 
+  describe("a full closet", () => {
+    it("says so when an archived piece has no room to come back to", async () => {
+      const id = (await (await save(intruder, tee)).json()).data.created[0].id;
+      expect((await onPiece(archive.POST, intruder, id, "POST")).status).toBe(200);
+
+      asking.user = intruder;
+      const active = (await (await collection.GET(request("/api/v1/blocks"), undefined as never)).json()).data.length;
+      const filled = await save(intruder, Array.from({ length: 400 - active }, () => tee));
+      expect(filled.status).toBe(201);
+      const filler = (await filled.json()).data.created.map((b: { id: string }) => b.id);
+      try {
+        const refused = await onPiece(archive.DELETE, intruder, id, "DELETE");
+        expect(refused.status).toBe(409);
+        expect((await refused.json()).error.code).toBe("limit_reached");
+        expect((await onPiece(item.DELETE, intruder, filler[0], "DELETE")).status).toBeLessThan(300);
+        expect((await onPiece(archive.DELETE, intruder, id, "DELETE")).status).toBe(200);
+      } finally {
+        const { db } = await import("@/db");
+        const { blocks } = await import("@/db/schema");
+        const { inArray } = await import("drizzle-orm");
+        await db.delete(blocks).where(inArray(blocks.id, [...filler, id]));
+      }
+    }, 60_000);
+  });
+
   describe("control characters", () => {
     // Postgres refuses NUL in text; it used to surface as a 500, which the
     // app has to treat as "outcome unknown".
@@ -624,6 +649,31 @@ describe.skipIf(!run)("/api/v1", () => {
       const mine = await (await call(lookRoute.GET, owner, `/api/v1/looks/${lookId}`, lookId, "GET")).json();
       expect(mine.data.name).toBe("Test look");
       expect(mine.data.wornCount).toBe(0);
+    });
+
+    it("counts one wear per day in the zone the app names", async () => {
+      const { db } = await import("@/db");
+      const { looks } = await import("@/db/schema");
+      const { eq } = await import("drizzle-orm");
+      const wear = async (timeZone?: string) => {
+        asking.user = owner;
+        const asked = request(`/api/v1/looks/${lookId}/wear`, "POST");
+        if (timeZone) asked.headers.set("x-time-zone", timeZone);
+        return (await (await wearRoute.POST(asked, { params: Promise.resolve({ id: lookId }) })).json()).data.wornCount;
+      };
+      expect(await wear("Europe/Berlin")).toBe(1);
+      expect(await wear("Europe/Berlin")).toBe(1);
+
+      // Two hours ago: yesterday in the zone where it is now one in the morning, today where it is noon.
+      const utcHour = new Date().getUTCHours();
+      const zoneAt = (hour: number) => {
+        const offset = ((hour - utcHour + 36) % 24) - 12;
+        return `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}`;
+      };
+      await db.update(looks).set({ lastWornAt: new Date(Date.now() - 2 * 60 * 60 * 1000) }).where(eq(looks.id, lookId));
+      expect(await wear(zoneAt(12))).toBe(1);
+      expect(await wear("not/a-zone")).toBe(1);
+      expect(await wear(zoneAt(1))).toBe(2);
     });
 
     it("refuses a look built from someone else's pieces", async () => {
@@ -1126,6 +1176,20 @@ describe.skipIf(!run)("/api/v1", () => {
       asking.user = owner;
       const after = (await (await latestRoute.GET(request("/api/v1/generations/latest"), undefined as never)).json()).data;
       expect(after?.id ?? null).toBe(before?.id ?? null);
+    });
+
+    it("does not pay again for a picture that failed, unless somebody asks", async () => {
+      const id = (await (await upload(owner, png(6))).json()).data.id;
+      const { db } = await import("@/db");
+      const { inspos } = await import("@/db/schema");
+      const { eq } = await import("drizzle-orm");
+      await db.update(inspos).set({ analysisAttempts: 1, analysisError: "Could not make it out." }).where(eq(inspos.id, id));
+
+      const opened = await onInspo(analyzeRoute.POST, owner, `/api/v1/inspos/${id}/analyze?auto=1`, { id }, "POST");
+      expect(opened.status).toBe(502);
+      expect((await opened.json()).error.message).toBe("Could not make it out.");
+      const asked = await onInspo(analyzeRoute.POST, owner, `/api/v1/inspos/${id}/analyze`, { id }, "POST");
+      expect(asked.status).toBe(200);
     });
 
     it("reads a picture with its owner's catalog even when another request swapped it", async () => {

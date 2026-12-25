@@ -79,7 +79,7 @@ public struct InspoDetailScreen: View {
             // it hasn't been. Re-renders don't start another.
             .task(id: inspo.map { $0.analysis == nil } ?? false) {
                 guard let inspo, inspo.analysis == nil else { return }
-                await read(inspo.id)
+                await read(inspo.id, automatic: true)
             }
     }
 
@@ -209,10 +209,10 @@ public struct InspoDetailScreen: View {
         }
     }
 
-    private func read(_ id: String) async {
+    private func read(_ id: String, automatic: Bool = false) async {
         readProblem = nil
         do {
-            try await inspos.analyze(id)
+            try await inspos.analyze(id, automatic: automatic)
         } catch where error.isQuiet {
             // Left, signed out or switched: nothing to say.
         } catch APIError.notFound {

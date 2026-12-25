@@ -1,3 +1,4 @@
+import type { ArtOverride } from "./catalog-extension";
 import { SLOT_CATEGORY, type OutfitSlot, type OutfitSlots } from "./outfit";
 import type { Block, BlockColor, Category, Pattern } from "./types";
 
@@ -14,6 +15,8 @@ export interface SharedPiece {
   fit?: string;
   variant?: string;
   pattern: Pattern;
+  /** The drawing itself, for a type or artwork that exists only in its owner's catalog. */
+  drawing?: ArtOverride;
   label: string;
 }
 

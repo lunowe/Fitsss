@@ -57,7 +57,7 @@ const fits = Array.from({ length: 26 }, (_, i) => {
 
 const specimen = (typeId: string, color: string, extra: Partial<Block> = {}) => {
   const block = { ...find(typeId, color), fit: undefined, ...extra };
-  return { svg: draw(block, `s-${typeId}-${color}`), aspect: garmentShape(typeId).aspect };
+  return { svg: draw(block, `s-${typeId}-${color}`), aspect: garmentShape({ typeId }).aspect };
 };
 
 const DATA = {

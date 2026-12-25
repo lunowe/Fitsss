@@ -27,7 +27,7 @@ export function ArchivedList({ blocks }: { blocks: Block[] }) {
     const result = await attempt(() => restoreBlock(block.id));
     setBusy(null);
     if (!result?.ok) {
-      toast.error(result ? "Your closet is full. Archive something first" : OFFLINE);
+      toast.error(result ? (result.full ?? "This piece was already deleted") : OFFLINE);
       return;
     }
     toast("Back in your closet");

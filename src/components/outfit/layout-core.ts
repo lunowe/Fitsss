@@ -1,4 +1,4 @@
-import type { Category } from "@/domain";
+import type { ArtOverride, Category } from "@/domain";
 
 /**
  * Where each piece goes in a fit. Pure numbers on a 100 × 125 sheet, so the
@@ -15,6 +15,7 @@ export interface LayoutPiece {
   category: Category;
   variant?: string | null;
   fit?: string | null;
+  drawing?: ArtOverride | null;
 }
 
 export interface Placed<T> {

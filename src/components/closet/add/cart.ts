@@ -82,9 +82,10 @@ export function expandDraft(draft: Draft, usesFit: boolean): CartInput[] {
         if (usesFit) input.fit = option;
         else input.variant = option;
         if (material) input.material = material;
-        // White stripes on white are no stripes: that piece keeps its automatic pattern color.
+        // One pattern color for several pieces: white stripes on the white one are no stripes, so
+        // that piece keeps its automatic color. Picked for a single piece, tone on tone is meant.
         const ink = draft.pattern === "solid" ? undefined : draft.patternColor;
-        if (ink && colorKey(ink) !== colorKey(color)) input.patternColor = ink;
+        if (ink && (draft.colors.length === 1 || colorKey(ink) !== colorKey(color))) input.patternColor = ink;
         if (draft.weight) input.weight = draft.weight;
         if (draft.nickname) input.nickname = draft.nickname;
         if (draft.notes) input.notes = draft.notes;

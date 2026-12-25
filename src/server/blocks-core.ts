@@ -306,9 +306,11 @@ export async function archiveBlockForUser(userId: string, id: string): Promise<{
   return { ok: Boolean(row) };
 }
 
-export async function restoreBlockForUser(userId: string, id: string): Promise<{ ok: boolean }> {
+export type RestoreBlockResult = { ok: true } | { ok: false; /** Set when only the lack of room stops it. */ full?: string };
+
+export async function restoreBlockForUser(userId: string, id: string): Promise<RestoreBlockResult> {
   if (!isUuid(id)) return { ok: false };
-  return db.transaction(async (tx) => {
+  return db.transaction(async (tx): Promise<RestoreBlockResult> => {
     const room = await roomLeft(tx, userId);
     const [current] = await tx
       .select({ archivedAt: blocks.archivedAt })
@@ -317,7 +319,7 @@ export async function restoreBlockForUser(userId: string, id: string): Promise<{
     if (!current) return { ok: false };
     // Already back (a retry whose answer was lost): nothing to make room for.
     if (!current.archivedAt) return { ok: true };
-    if (room < 1) return { ok: false };
+    if (room < 1) return { ok: false, full: CLOSET_FULL };
     await tx.update(blocks).set({ archivedAt: null, updatedAt: new Date() }).where(eq(blocks.id, id));
     return { ok: true };
   });

@@ -133,6 +133,9 @@ struct ArchivedScreen: View {
         do {
             try await closet.restore(block.id)
             toasts.show("Restored to your closet")
+        } catch APIError.server(status: 409, let message) {
+            // The closet is full; the message says what to do.
+            toasts.show(message, isError: true)
         } catch where !error.isSuperseded {
             toasts.show("Could not restore this piece", isError: true)
         } catch {}

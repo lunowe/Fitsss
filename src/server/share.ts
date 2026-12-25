@@ -6,12 +6,14 @@ import { cookies } from "next/headers";
 import { db } from "@/db";
 import { blocks, fitVotes, sharedFits } from "@/db/schema";
 import { backdropOf } from "@/components/outfit/FitSheet";
+import { ownDrawing } from "@/components/silhouettes/render";
 import { blocksForSlots, outfitBlockIds, scoreFit, toSharedPiece, type OutfitSlots, type SharedFit, type SharedPiece } from "@/domain";
 import { getSession, requireUser } from "@/lib/session";
 import { isFitId, newFitId } from "@/lib/share/slug";
 import { firstNameOf, slotsMatch, validateShareInput, type ShareContext } from "@/lib/share/validate";
 import { VOTER_COOKIE, VOTER_MAX_AGE, isVote, isVoterId, totalVotes, type Vote, type VoteCounts } from "@/lib/share/votes";
 import { rowToBlock } from "@/server/blocks-queries";
+import { applyUserCatalogFor } from "@/server/catalog-queries";
 import { countVotes, getSharedFit, getVote, rowToSharedFit } from "@/server/share-queries";
 import { allowNewVoter } from "@/server/usage";
 
@@ -37,7 +39,12 @@ async function snapshot(userId: string, slots: OutfitSlots, context: ShareContex
   if (byId.size !== ids.length || !slotsMatch(slots, new Map(rows.map((row) => [row.id, byId.get(row.id)!.category])))) return null;
 
   const worn = blocksForSlots(slots, byId);
-  const pieces = worn.map(toSharedPiece);
+  // Strangers do not have this person's catalog, so what the kit cannot draw goes along.
+  await applyUserCatalogFor(userId);
+  const pieces = worn.map((block): SharedPiece => {
+    const drawing = ownDrawing(block);
+    return { ...toSharedPiece(block), ...(drawing ? { drawing } : {}) };
+  });
   return { pieces, backdrop: backdropOf(pieces).id, score: scoreFit(worn, context).total };
 }
 

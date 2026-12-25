@@ -6,5 +6,5 @@ export { SHEET, type LayoutPiece, type Placed } from "./layout-core";
 
 /** Composes a fit with the real drawings' proportions. See ./layout-core. */
 export function layoutFit<T extends LayoutPiece>(pieces: readonly T[]): Placed<T>[] {
-  return layoutFitWith(pieces, (piece) => garmentShape(piece.typeId, piece.variant, piece.fit));
+  return layoutFitWith(pieces, garmentShape);
 }

@@ -34,6 +34,7 @@ export function Silhouette({
   color,
   secondaryColor,
   patternColor,
+  drawing,
   size = 48,
   width,
   height,
@@ -43,7 +44,7 @@ export function Silhouette({
 }: SilhouetteProps) {
   // useId output contains characters url(#…) does not like.
   const id = `g${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
-  const art = garmentArt(typeId, variant, fit);
+  const art = garmentArt({ typeId, variant, fit, drawing });
   const paint = garmentPaint({ color, secondaryColor, patternColor });
   const boxed = width !== undefined && height !== undefined;
   const view = boxed ? (crop === "tile" ? art.tile : art.box) : art.frame;

@@ -8,6 +8,7 @@ import { createBlocks } from "@/server/blocks";
 
 import { OFFLINE, attempt } from "../attempt";
 import { count } from "../labels";
+import { saveKeyFor, settleSave } from "../saveKey";
 import { cartInputs, type CartLine } from "./cart";
 import { useCart } from "./useCart";
 
@@ -31,18 +32,20 @@ export function useSaveCart(onSaved?: () => void) {
 
     for (let at = 0; at < lines.length && !problem; at += BATCH) {
       const batch = lines.slice(at, at + BATCH);
-      const result = await attempt(() => createBlocks(cartInputs(batch)));
+      const inputs = cartInputs(batch);
+      const result = await attempt(() => createBlocks(inputs, saveKeyFor(inputs)));
       if (!result) {
         problem = OFFLINE;
         break;
       }
+      settleSave();
       const refused = new Set(result.failed.map((f) => batch[f.index]?.key));
       left = left.filter((line) => refused.has(line.key) || !batch.includes(line));
+      keepOnly(left.map((line) => line.key));
       added += result.created.reduce((sum, block) => sum + block.quantity, 0);
       problem = result.failed[0] ? (result.failed[0].errors[0] ?? "Some pieces were not saved. Try again.") : null;
     }
 
-    keepOnly(left.map((line) => line.key));
     setPending(false);
     if (problem) {
       toast.error(added ? `${count(added, "piece")} added. ${problem}` : problem);

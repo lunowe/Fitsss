@@ -125,15 +125,22 @@ public final class InspoStore {
     /// Asking again while a read is running waits for that one. Errors:
     /// `.server(502, …)` the read failed (worth a retry), `.server(503, …)`
     /// reading pictures is not set up on the server.
+    ///
+    /// `automatic` is a read nobody asked for: the server runs it only for a
+    /// picture that was never tried, and otherwise answers how that ended.
     @discardableResult
-    public func analyze(_ id: String) async throws -> Inspo {
+    public func analyze(_ id: String, automatic: Bool = false) async throws -> Inspo {
         if let running = analyses[id], running.generation == api.generation {
             return try await running.task.value
         }
         let generation = api.generation
         let task = Task { () throws -> Inspo in
             try await goneAware(id) {
-                try await self.api.call(.post, "api/v1/inspos/\(id)/analyze", timeout: Self.modelTimeout)
+                try await self.api.call(
+                    .post, "api/v1/inspos/\(id)/analyze",
+                    query: automatic ? [URLQueryItem(name: "auto", value: "1")] : [],
+                    timeout: Self.modelTimeout
+                )
             }
         }
         analyses[id] = (task, generation)

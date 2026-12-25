@@ -62,7 +62,7 @@ export const DEMO_CLOSET: Block[] = ROWS.map(([typeId, color, shape, pattern = "
 
 /** The shape of each drawing, by piece id. */
 export const DEMO_SHAPES: Record<string, GarmentShape> = Object.fromEntries(
-  DEMO_CLOSET.map((b) => [b.id, garmentShape(b.typeId, b.variant, b.fit)]),
+  DEMO_CLOSET.map((b) => [b.id, garmentShape(b)]),
 );
 
 /** Every demo garment once, as `<symbol id="d0">`…, for `<use>` to draw anywhere. */

@@ -16,7 +16,7 @@ export function Garment({
   title?: string;
   className?: string;
 }) {
-  const [, , w, h] = garmentArt(piece.typeId, piece.variant, piece.fit).tile;
+  const [, , w, h] = garmentArt(piece).tile;
   const aspect = w / h;
   return (
     <span className={cn("flex size-full items-center justify-center [container-type:size]", className)}>

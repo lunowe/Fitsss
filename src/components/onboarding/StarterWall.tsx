@@ -7,6 +7,7 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { OFFLINE, attempt } from "@/components/closet/attempt";
+import { saveKeyFor, settleSave } from "@/components/closet/saveKey";
 import { Button } from "@/components/ui/button";
 import { backdropFor } from "@/domain/backdrops";
 import { STARTER_SECTIONS, getStarterPreset, missingForFit, starterInput, type StarterPreset } from "@/domain/starter";
@@ -83,12 +84,14 @@ export function StarterWall({ userId, existing }: { userId: string; existing: Ca
 
   async function finish() {
     setSaving(true);
-    const result = await attempt(() => createBlocks(chosen.map((preset) => starterInput(preset, picks[preset.id]))));
+    const inputs = chosen.map((preset) => starterInput(preset, picks[preset.id]));
+    const result = await attempt(() => createBlocks(inputs, saveKeyFor(inputs)));
     if (!result) {
       setSaving(false);
       toast.error(OFFLINE);
       return;
     }
+    settleSave();
     // Whatever was refused stays on the wall, still tapped.
     keep(result.failed.map((f) => chosen[f.index].id));
     if (result.failed.length) {

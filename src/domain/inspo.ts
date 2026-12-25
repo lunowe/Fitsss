@@ -86,6 +86,7 @@ export function inspirationForPrompt(a: InspoAnalysis): string {
       if (p.material) bits.push(p.material);
       bits.push(p.typeId.replace(/-/g, " "));
       if (p.variant) bits.push(`(${p.variant})`);
+      if (p.pattern !== "solid" && p.patternColor) bits.push(`with a ${p.patternColor.name.toLowerCase()} pattern`);
       if (p.note) bits.push(`— ${p.note}`);
       return `- ${bits.join(" ")}`;
     })

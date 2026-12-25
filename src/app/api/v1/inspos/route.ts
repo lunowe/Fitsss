@@ -40,7 +40,7 @@ export const POST = withUser(async (request, user) => {
     if (params.get("analyze") === "1" && !inspo.analysis) {
       after(async () => {
         try {
-          await analyzeInspoForUser(user.id, inspo.id);
+          await analyzeInspoForUser(user.id, inspo.id, { auto: true });
         } catch (error) {
           console.warn("[inspo] background read failed:", error);
         }

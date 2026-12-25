@@ -1,4 +1,5 @@
 import { getArtOverride, getPieceType } from "@/domain/catalog";
+import type { ArtOverride } from "@/domain/catalog-extension";
 import type { Pattern } from "@/domain/types";
 
 import { GLYPHS } from "./glyphs";
@@ -26,7 +27,12 @@ export interface GarmentLook {
   secondaryColor?: string | null;
   /** Stripes, checks, prints and logos. */
   patternColor?: string | null;
+  /** The drawing itself, when the piece brings its own (a shared fit with a custom type). */
+  drawing?: ArtOverride | null;
 }
+
+/** The part of a look that decides which drawing is used. */
+export type GarmentCut = Pick<GarmentLook, "typeId" | "variant" | "fit" | "drawing">;
 
 export interface GarmentArt {
   /** Inner markup painted with --icon-fill, --icon-fill-2 and --icon-stroke. */
@@ -75,8 +81,8 @@ function glyphBody(id: keyof typeof GLYPHS): string {
   return body;
 }
 
-export function garmentArt(typeId: string, variant?: string | null, fit?: string | null): GarmentArt {
-  const override = getArtOverride(typeId, variant ?? undefined);
+export function garmentArt({ typeId, variant, fit, drawing }: GarmentCut): GarmentArt {
+  const override = drawing ?? getArtOverride(typeId, variant ?? undefined);
   if (override) {
     const box = parseBox(override.viewBox);
     return { body: override.body, box, tile: box, frame: box };
@@ -101,6 +107,15 @@ export function garmentArt(typeId: string, variant?: string | null, fit?: string
   return { body: glyphBody(id), box, tile: box, frame: box };
 }
 
+/**
+ * The drawing to send along when a piece leaves its owner's catalog, where a
+ * custom type or an admin's own art is unknown. Undefined when the kit draws it.
+ */
+export function ownDrawing(cut: GarmentCut): ArtOverride | undefined {
+  const { layers, box, body } = garmentArt(cut);
+  return layers ? undefined : { viewBox: box.join(" "), body };
+}
+
 /** The drawing with its pattern laid in. `id` must be unique in the document. */
 export function garmentBody(art: GarmentArt, pattern: string | null | undefined, id: string): string {
   const composed = art.layers && pattern && pattern !== "solid" ? composeLayers(art.layers, pattern, id) : undefined;
@@ -114,8 +129,8 @@ export interface GarmentShape {
   units?: number;
 }
 
-export function garmentShape(typeId: string, variant?: string | null, fit?: string | null): GarmentShape {
-  const { box, units } = garmentArt(typeId, variant, fit);
+export function garmentShape(cut: GarmentCut): GarmentShape {
+  const { box, units } = garmentArt(cut);
   return { aspect: box[2] / box[3], units };
 }
 
@@ -194,7 +209,7 @@ export function garmentSvg(
   look: GarmentLook,
   options: { id: string; /** In the drawing's own units. */ strokeWidth?: number; attrs?: string },
 ): string {
-  const art = garmentArt(look.typeId, look.variant, look.fit);
+  const art = garmentArt(look);
   const paint = garmentPaint(look);
   const painted = garmentBody(art, look.pattern, options.id)
     .replace(/var\(--icon-fill-2[^)]*\)/g, paint.trim)
@@ -207,7 +222,7 @@ export function garmentSvg(
 }
 
 /** Anything that can be drawn: a Block, a public snapshot, a piece seen in a picture. */
-export interface DrawnPiece extends Pick<GarmentLook, "typeId" | "variant" | "fit" | "pattern"> {
+export interface DrawnPiece extends GarmentCut, Pick<GarmentLook, "pattern"> {
   color: { hex: string };
   secondaryColor?: { hex: string } | null;
   patternColor?: { hex: string } | null;
@@ -223,5 +238,6 @@ export function lookOf(piece: DrawnPiece): GarmentLook {
     color: piece.color.hex,
     secondaryColor: piece.secondaryColor?.hex,
     patternColor: piece.patternColor?.hex,
+    drawing: piece.drawing,
   };
 }

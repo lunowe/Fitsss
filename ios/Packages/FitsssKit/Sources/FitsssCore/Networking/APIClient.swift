@@ -145,6 +145,8 @@ public final class APIClient {
         // "Missing or null Origin".
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // "Worn today" is the person's own calendar day.
+        request.setValue(TimeZone.current.identifier, forHTTPHeaderField: "X-Time-Zone")
         if let sentToken { request.setValue("Bearer \(sentToken)", forHTTPHeaderField: "Authorization") }
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         if let body {

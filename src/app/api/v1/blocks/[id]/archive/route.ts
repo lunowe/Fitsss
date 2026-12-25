@@ -1,4 +1,4 @@
-import { data, notFound } from "@/lib/api/respond";
+import { data, failure, notFound } from "@/lib/api/respond";
 import { withUser } from "@/lib/api/route";
 import { archiveBlockForUser, restoreBlockForUser, revalidateCloset } from "@/server/blocks-core";
 import { getBlockForUser } from "@/server/blocks-queries";
@@ -19,10 +19,11 @@ export const POST = withUser<Ctx>(async (_request, user, ctx) => {
   return data(await getBlockForUser(user.id, id));
 });
 
-/** DELETE /api/v1/blocks/:id/archive — put it back in the closet. */
+/** DELETE /api/v1/blocks/:id/archive — put it back in the closet. 409 `limit_reached` when the closet is full. */
 export const DELETE = withUser<Ctx>(async (_request, user, ctx) => {
   const { id } = await ctx.params;
-  if (!(await restoreBlockForUser(user.id, id)).ok) return notFound("No such piece");
+  const restored = await restoreBlockForUser(user.id, id);
+  if (!restored.ok) return restored.full ? failure(409, "limit_reached", restored.full) : notFound("No such piece");
 
   revalidateCloset();
   return data(await getBlockForUser(user.id, id));

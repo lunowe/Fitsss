@@ -36,7 +36,7 @@ export function Garments({
     <>
       {layoutFit(pieces).map(({ piece, key, rotate, ...box }, i) => {
         const [x, y, w, h] = [at.x + box.x * at.scale, at.y + box.y * at.scale, box.w * at.scale, box.h * at.scale];
-        const art = garmentArt(piece.typeId, piece.variant, piece.fit);
+        const art = garmentArt(piece);
         const unit = w / art.box[2];
         const svg = garmentSvg(
           lookOf(piece),
