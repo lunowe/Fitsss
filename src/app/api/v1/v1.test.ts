@@ -539,6 +539,18 @@ describe.skipIf(!run)("/api/v1", () => {
       expect(stored?.created.map((b) => b.id)).toEqual(first.data.created.map((b: { id: string }) => b.id));
     });
 
+    it("settling a save names the pieces that are in the closet now", async () => {
+      const { settleSaveForUser } = await import("@/server/blocks-core");
+      const key = `test-${stamp}-settle`;
+      const sent = await save(owner, [tee, { ...tee, typeId: "not-real" }, tee, tee], { "Idempotency-Key": key });
+      const ids: string[] = (await sent.json()).data.created.map((b: { id: string }) => b.id);
+      expect((await onPiece(item.DELETE, owner, ids[1], "DELETE")).status).toBeLessThan(300);
+
+      expect(await settleSaveForUser(owner.id, key)).toEqual([0, 3]);
+      expect(await settleSaveForUser(intruder.id, key)).toEqual([]);
+      expect(await settleSaveForUser(owner.id, `test-${stamp}-settle-unsent`)).toEqual([]);
+    });
+
     // Regression: put back used to read a plain lookup's 404 as "never
     // stored" while the save was still on its way, and the piece was stored
     // twice. A save and an abandon of one key now have exactly one outcome.

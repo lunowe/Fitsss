@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { apiIdempotency, blocks, user } from "@/db/schema";
@@ -167,6 +167,24 @@ export async function abandonSaveForUser(userId: string, key: string): Promise<C
 
   const row = await findSaveRow(userId, key);
   return (row?.response as CreateBlocksResult | undefined) ?? null;
+}
+
+/**
+ * Settles a save like `abandonSaveForUser` and says which of its pieces, by
+ * their position in it, are in the closet now. One that was stored but thrown
+ * out since is not: saving it again is what the person wants.
+ */
+export async function settleSaveForUser(userId: string, key: string): Promise<number[]> {
+  const result = await abandonSaveForUser(userId, key);
+  if (!result?.created.length) return [];
+  const refused = new Set(result.failed.map((failure) => failure.index));
+  const stored = Array.from({ length: result.created.length + refused.size }, (_, index) => index).filter((index) => !refused.has(index));
+  const active = await db
+    .select({ id: blocks.id })
+    .from(blocks)
+    .where(and(eq(blocks.userId, userId), isNull(blocks.archivedAt), inArray(blocks.id, result.created.map((block) => block.id))));
+  const here = new Set(active.map((block) => block.id));
+  return stored.filter((_, at) => here.has(result.created[at].id));
 }
 
 async function findSaveRow(userId: string, key: string) {

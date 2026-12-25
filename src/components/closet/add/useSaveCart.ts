@@ -4,11 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { createBlocks } from "@/server/blocks";
-
-import { OFFLINE, attempt } from "../attempt";
+import { OFFLINE } from "../attempt";
 import { count } from "../labels";
-import { saveKeyFor, settleSave } from "../saveKey";
+import { sendPieces, settlePending } from "../pendingSave";
 import { cartInputs, type CartLine } from "./cart";
 import { useCart } from "./useCart";
 
@@ -21,24 +19,37 @@ const BATCH = 60;
  */
 export function useSaveCart(onSaved?: () => void) {
   const router = useRouter();
-  const { lines, keepOnly } = useCart();
+  const { lines, keepOnly, setQuantity } = useCart();
   const [pending, setPending] = useState(false);
 
   async function save() {
     setPending(true);
-    let left: CartLine[] = lines;
     let added = 0;
     let problem: string | null = null;
 
-    for (let at = 0; at < lines.length && !problem; at += BATCH) {
-      const batch = lines.slice(at, at + BATCH);
+    const stored = await settlePending("cart");
+    if (!stored) {
+      setPending(false);
+      toast.error(OFFLINE);
+      return;
+    }
+    const waiting: CartLine[] = [];
+    for (const line of lines) {
+      const done = Math.min(stored.get(line.key) ?? 0, line.quantity);
+      added += done;
+      if (done) setQuantity(line.key, line.quantity - done);
+      if (done < line.quantity) waiting.push({ ...line, quantity: line.quantity - done });
+    }
+    let left = waiting;
+
+    for (let at = 0; at < waiting.length && !problem; at += BATCH) {
+      const batch = waiting.slice(at, at + BATCH);
       const inputs = cartInputs(batch);
-      const result = await attempt(() => createBlocks(inputs, saveKeyFor("cart", inputs)));
+      const result = await sendPieces("cart", batch.map((line, i) => ({ id: line.key, input: inputs[i] })));
       if (!result) {
         problem = OFFLINE;
         break;
       }
-      settleSave("cart");
       const refused = new Set(result.failed.map((f) => batch[f.index]?.key));
       left = left.filter((line) => refused.has(line.key) || !batch.includes(line));
       keepOnly(left.map((line) => line.key));

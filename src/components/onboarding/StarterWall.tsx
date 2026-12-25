@@ -6,14 +6,13 @@ import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { OFFLINE, attempt } from "@/components/closet/attempt";
-import { saveKeyFor, settleSave } from "@/components/closet/saveKey";
+import { OFFLINE } from "@/components/closet/attempt";
+import { sendPieces, settlePending } from "@/components/closet/pendingSave";
 import { Button } from "@/components/ui/button";
 import { backdropFor } from "@/domain/backdrops";
 import { STARTER_SECTIONS, getStarterPreset, missingForFit, starterInput, type StarterPreset } from "@/domain/starter";
 import { countFits } from "@/domain/stylist";
 import type { Category } from "@/domain/types";
-import { createBlocks } from "@/server/blocks";
 
 import { FitCounter } from "./FitCounter";
 import { StarterTile } from "./StarterTile";
@@ -84,16 +83,19 @@ export function StarterWall({ userId, existing }: { userId: string; existing: Ca
 
   async function finish() {
     setSaving(true);
-    const inputs = chosen.map((preset) => starterInput(preset, picks[preset.id]));
-    const result = await attempt(() => createBlocks(inputs, saveKeyFor("starter", inputs)));
+    const idOf = (preset: StarterPreset) => `${preset.id}/${picks[preset.id]}`;
+    const stored = await settlePending("starter");
+    const left = chosen.filter((preset) => !stored?.has(idOf(preset)));
+    if (stored?.size) keep(left.map((preset) => preset.id));
+    const result =
+      stored && (await sendPieces("starter", left.map((preset) => ({ id: idOf(preset), input: starterInput(preset, picks[preset.id]) }))));
     if (!result) {
       setSaving(false);
       toast.error(OFFLINE);
       return;
     }
-    settleSave("starter");
     // Whatever was refused stays on the wall, still tapped.
-    keep(result.failed.map((f) => chosen[f.index].id));
+    keep(result.failed.map((f) => left[f.index].id));
     if (result.failed.length) {
       setSaving(false);
       toast.error(result.failed[0].errors[0] ?? "Some pieces were not saved. Try again.");

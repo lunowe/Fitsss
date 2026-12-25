@@ -8,6 +8,7 @@ import {
   deleteBlockForUser,
   restoreBlockForUser,
   revalidateCloset,
+  settleSaveForUser,
   updateBlockForUser,
   type CreateBlocksResult,
   type RestoreBlockResult,
@@ -23,7 +24,7 @@ import {
 /** The web saves its cart in batches of this many; the native app sends one save with a key. */
 const MAX_BLOCKS_PER_CALL = 60;
 
-/** `key` names the save (see `saveKeyFor`): sent again after a lost answer, it stores nothing twice. */
+/** `key` names the save, so that `settleBlocks` can find out what became of it when the answer is lost. */
 export async function createBlocks(inputs: unknown[], key: string): Promise<CreateBlocksResult> {
   const currentUser = await requireUser();
   if (!Array.isArray(inputs)) return { created: [], failed: [] };
@@ -39,6 +40,15 @@ export async function createBlocks(inputs: unknown[], key: string): Promise<Crea
     : { created: [], failed: inputs.map((_, index) => ({ index, errors: ["That could not be read."] })) };
   if (result.created.length > 0) revalidateCloset();
   return result;
+}
+
+/** Which pieces of an unanswered save were stored, by position. One still on its way is called off. */
+export async function settleBlocks(key: string): Promise<number[]> {
+  const currentUser = await requireUser();
+  if (typeof key !== "string" || !IDEMPOTENCY_KEY_RE.test(key)) return [];
+  const stored = await settleSaveForUser(currentUser.id, key);
+  if (stored.length > 0) revalidateCloset();
+  return stored;
 }
 
 export async function updateBlock(id: string, input: unknown): Promise<UpdateBlockResult> {
